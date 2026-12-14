@@ -21,6 +21,12 @@ export const diaHabilAnterior = (s: string) => {
   return iso(d)
 }
 export const hoy = () => iso(new Date())
+export const manana = () => {
+  const d = new Date()
+  d.setDate(d.getDate() + 1)
+  return iso(d)
+}
+export const esHabil = (s: string) => aFecha(s).getDay() % 6 !== 0
 export const ahora = () => new Date().toISOString()
 export const diaSemana = (s: string) => DIAS[aFecha(s).getDay()]
 export const fechaLarga = (s: string) => {

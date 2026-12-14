@@ -1,11 +1,12 @@
 // Impresión, clientes, reportes, reclamaciones y configuración.
 import { useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import { Icono, useAviso } from '../../components/ui'
 import Ticket80 from '../../components/Ticket80'
 import { ejecutar, useDB } from '../../lib/store'
-import { crearEdificio, crearPlato, lugarDe } from '../../lib/reglas'
-import { fechaCorta, horaDe, soles } from '../../lib/fechas'
-import type { Config, Rol } from '../../lib/types'
+import { crearEdificio, crearPunto, lugarDe } from '../../lib/reglas'
+import { fechaCorta, hora12, horaDe, soles } from '../../lib/fechas'
+import type { Config } from '../../lib/types'
 import { useImprimir } from './useImprimir'
 
 export function Impresion() {
@@ -18,7 +19,7 @@ export function Impresion() {
   return (
     <>
       <h1>Impresión</h1>
-      <p className="nota">Impresora de tickets REDPOS RED-E803B (80 mm) en modo de prueba: aquí se abre el diálogo de impresión del navegador. En la versión final los tickets salen solos.</p>
+      <p className="nota">Impresora de tickets REDPOS RED-E803B (80 mm) en modo de prueba: aquí se abre el diálogo de impresión del navegador. En la versión final cada ticket sale solo al confirmarse la reserva.</p>
       <div className="acciones">
         <button className="btn pri" disabled={!pendientes.length} onClick={() => imprimirTickets(pendientes)}><Icono n="impresora" /> Imprimir pendientes ({pendientes.length})</button>
         <button className="btn sec" disabled={!tickets.length} onClick={() => imprimirTickets(tickets)}>Reimprimir todos ({tickets.length})</button>
@@ -38,7 +39,7 @@ export function Impresion() {
             )
           })}
         </ul>
-        {elegido && <div><h2>Vista del ticket</h2><Ticket80 t={elegido} /></div>}
+        {elegido && <div className="vista-ticket"><h2>Vista del ticket</h2><Ticket80 t={elegido} /></div>}
       </div>
       {zona}
     </>
@@ -84,10 +85,12 @@ function Barras({ datos, formato }: { datos: { n: string; v: number }[]; formato
 export function Reportes() {
   const db = useDB()
   const vivos = db.pedidos.filter(p => p.fecha === db.fecha && p.estado !== 'anulado')
-  const hoy = { fecha: db.fecha, menus: db.tickets.filter(t => t.fecha === db.fecha && !t.anulado).length, venta: vivos.reduce((s, p) => s + p.total, 0) }
+  const delDia = db.tickets.filter(t => t.fecha === db.fecha && !t.anulado)
+  const hoy = { fecha: db.fecha, menus: delDia.length, venta: vivos.reduce((s, p) => s + p.total, 0) }
   const dias = [...db.historico, hoy]
   const max = Math.max(...dias.map(d => d.venta), 1)
   const porEdificio = db.edificios.map(e => ({ n: e.nombre, v: vivos.filter(p => p.edificioId === e.id).reduce((s, p) => s + p.total, 0) })).sort((a, b) => b.v - a.v)
+  const porForma = [...delDia.reduce((m, t) => m.set(t.formula, (m.get(t.formula) ?? 0) + 1), new Map<string, number>())].map(([n, v]) => ({ n, v })).sort((a, b) => b.v - a.v)
   const platos = db.menuPlatos.filter(m => m.vendidos).map(m => ({ n: db.platos.find(p => p.id === m.platoId)!.nombre, v: m.vendidos })).sort((a, b) => b.v - a.v).slice(0, 6)
   const visitas = db.visitas.filter(v => v.fecha === db.fecha)
   const llego = (...e: string[]) => visitas.filter(v => e.includes(v.etapa)).length
@@ -120,14 +123,17 @@ export function Reportes() {
         <p className="tenue">En soles. Los días anteriores son datos de ejemplo.</p>
       </section>
       <div className="dos">
-        <section className="tarjeta"><h2>Por edificio</h2><Barras datos={porEdificio} formato={soles} /></section>
+        <section className="tarjeta"><h2>Cómo lo piden</h2><Barras datos={porForma} formato={v => `${v}`} /></section>
         <section className="tarjeta"><h2>Lo más pedido</h2><Barras datos={platos} formato={v => `${v}`} /></section>
       </div>
-      <section className="tarjeta">
-        <h2>Entraron y no pidieron</h2>
-        <Barras datos={embudo} formato={v => `${v}`} />
-        <p className="tenue">{embudo[0].v - embudo[3].v} visitas sin pedido para el {fechaCorta(db.fecha)}.</p>
-      </section>
+      <div className="dos">
+        <section className="tarjeta"><h2>Por edificio</h2><Barras datos={porEdificio} formato={soles} /></section>
+        <section className="tarjeta">
+          <h2>Entraron y no pidieron</h2>
+          <Barras datos={embudo} formato={v => `${v}`} />
+          <p className="tenue">{embudo[0].v - embudo[3].v} visitas sin pedido para el {fechaCorta(db.fecha)}.</p>
+        </section>
+      </div>
     </>
   )
 }
@@ -155,88 +161,118 @@ export function Configuracion() {
   const db = useDB()
   const aviso = useAviso()
   const [c, setC] = useState<Config>(db.config)
-  const [plato, setPlato] = useState({ nombre: '', rol: 'fondo' as Rol, variantes: '' })
   const [edif, setEdif] = useState({ nombre: '', puntoId: 1 })
-  const numero = (k: 'precioMenu' | 'precioEntrada' | 'precioFondo' | 'precioAdicional' | 'umbral' | 'premioCada', t: string, min = 0) => (
-    <label className="campo">{t}<input type="number" min={min} step="any" value={c[k]} onChange={e => setC({ ...c, [k]: Math.max(min, Number(e.target.value)) })} /></label>
+  const [punto, setPunto] = useState({ nombre: '', hora: '12:00' })
+  const texto = (k: 'bebida' | 'tituloHoy' | 'tituloManana' | 'tituloOtro', t: string) => (
+    <label className="campo">{t}<input value={c[k]} maxLength={40} onChange={e => setC({ ...c, [k]: e.target.value })} /></label>
+  )
+  const numero = (k: 'umbral' | 'premioCada', t: string, min = 0) => (
+    <label className="campo">{t}<input type="number" min={min} value={c[k]} onChange={e => setC({ ...c, [k]: Math.max(min, Math.floor(Number(e.target.value))) })} /></label>
   )
   const hora = (k: 'horaPublica' | 'horaCierre' | 'vehiculoHasta', t: string) => (
     <label className="campo">{t}<input type="time" value={c[k]} onChange={e => e.target.value && setC({ ...c, [k]: e.target.value })} /></label>
   )
   const decir = (r: { ok: boolean; error?: string }, bien: string) => aviso(r.ok ? bien : r.error!, r.ok ? 'ok' : 'mal')
-  const nuevoPlato = (e: FormEvent) => {
+  const guardar = (e: FormEvent) => {
     e.preventDefault()
-    const r = ejecutar(d => crearPlato(d, plato.nombre, plato.rol, plato.variantes))
-    decir(r, 'Plato creado. Ya puedes ponerlo en el menú.')
-    if (r.ok) setPlato({ ...plato, nombre: '', variantes: '' })
+    if ([c.bebida, c.tituloHoy, c.tituloManana, c.tituloOtro].some(t => !t.trim())) return aviso('Ningún texto puede quedar vacío.', 'mal')
+    decir(ejecutar(d => { d.config = c }), 'Cambios guardados.')
+  }
+  const ubicar = (id: number, nombre: string) => {
+    if (!navigator.geolocation) return aviso('Este equipo no comparte ubicación.', 'mal')
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => decir(ejecutar(d => { Object.assign(d.edificios.find(e => e.id === id)!, { lat: coords.latitude, lng: coords.longitude }) }), `Ubicación de ${nombre} guardada.`),
+      () => aviso('No se pudo leer la ubicación. Revisa el permiso del navegador.', 'mal'),
+      { enableHighAccuracy: true, timeout: 15000 },
+    )
   }
   return (
     <>
       <h1>Configuración</h1>
-      <form className="tarjeta" onSubmit={e => { e.preventDefault(); decir(ejecutar(d => { d.config = c }), 'Cambios guardados.') }}>
-        <h2>Precios, horarios y contacto</h2>
-        <div className="rejilla">
-          {numero('precioMenu', 'Menú (S/)')}{numero('precioEntrada', 'Entrada suelta (S/)')}{numero('precioFondo', 'Fondo suelto (S/)')}{numero('precioAdicional', 'Adicional (S/)')}
-          {hora('horaPublica', 'Se publica a las')}{hora('horaCierre', 'Reservas hasta')}{hora('vehiculoHasta', 'Vehículo hasta')}
-          {numero('umbral', 'Avisar cuando queden')}
-          <label className="campo">WhatsApp del negocio<input value={c.whatsapp} onChange={e => setC({ ...c, whatsapp: e.target.value })} placeholder="51 9XX XXX XXX" inputMode="tel" /></label>
-          {numero('premioCada', 'Menús para uno gratis', 1)}
-        </div>
-        <label className="casilla-linea"><input type="checkbox" checked={c.fidelidad} onChange={e => setC({ ...c, fidelidad: e.target.checked })} /> Programa de menú gratis activo</label>
-        <button className="btn pri">Guardar cambios</button>
-      </form>
+      <p className="nota">Los precios, los menús, los especiales y los platos se cambian en <Link to="/equipo/carta">Carta y precios</Link>.</p>
+      <details className="tarjeta plegable" open>
+        <summary><h2>Horarios, avisos y contacto</h2></summary>
+        <form onSubmit={guardar}>
+          <div className="rejilla">
+            {hora('horaCierre', 'Reservas hasta')}{hora('vehiculoHasta', 'Vehículo hasta')}
+            {numero('umbral', 'Avisar cuando queden')}
+            <label className="campo">WhatsApp del negocio<input value={c.whatsapp} onChange={e => setC({ ...c, whatsapp: e.target.value })} placeholder="51 9XX XXX XXX" inputMode="tel" /></label>
+          </div>
+          <label className="interruptor"><input type="checkbox" checked={c.publicacionActiva} onChange={e => setC({ ...c, publicacionActiva: e.target.checked })} /><i />Publicación programada del menú: {c.publicacionActiva ? 'activa' : 'apagada'}</label>
+          {c.publicacionActiva ? (
+            <>
+              <div className="rejilla">{hora('horaPublica', 'El menú del día siguiente sale a las')}</div>
+              <p className="tenue">La web muestra esa hora ({hora12(c.horaPublica)}). El viernes sale el menú del lunes.</p>
+            </>
+          ) : <p className="tenue">La web no muestra ninguna hora: el menú se ve apenas lo publicas.</p>}
+          <button className="btn pri">Guardar cambios</button>
+        </form>
+      </details>
 
-      <section className="tarjeta">
-        <h2>Puntos y edificios</h2>
+      <details className="tarjeta plegable">
+        <summary><h2>Títulos del menú y bebida</h2></summary>
+        <form onSubmit={guardar}>
+          <div className="rejilla">
+            {texto('tituloHoy', 'El mismo día')}
+            {texto('tituloManana', 'La tarde anterior')}
+            {texto('tituloOtro', 'Cuando falta más (viernes)')}
+            {texto('bebida', 'Bebida que acompaña')}
+          </div>
+          <p className="tenue">Escribe {'{día}'} donde va el nombre del día. Ejemplo: “{c.tituloOtro.replace('{día}', 'lunes')}”. En qué menús entra la bebida se marca en cada uno, en Carta y precios.</p>
+          <button className="btn pri">Guardar cambios</button>
+        </form>
+      </details>
+
+      <details className="tarjeta plegable">
+        <summary><h2>Menú gratis</h2></summary>
+        <form onSubmit={guardar}>
+          <label className="interruptor"><input type="checkbox" checked={c.fidelidad} onChange={e => setC({ ...c, fidelidad: e.target.checked })} /><i />Promoción {c.fidelidad ? 'activa: se anuncia en la web' : 'apagada: no se muestra'}</label>
+          <div className="rejilla">{numero('premioCada', 'Menús para uno gratis', 1)}</div>
+          <p className="tenue">Los premios de un sorteo se registran en <Link to="/equipo/premios">Sorteos y premios</Link>.</p>
+          <button className="btn pri">Guardar cambios</button>
+        </form>
+      </details>
+
+      <details className="tarjeta plegable">
+        <summary><h2>Puntos y edificios</h2></summary>
+        <p className="tenue">“Guardar ubicación” se toca estando en la puerta del edificio: sirve para avisar la llegada sola.</p>
         {db.puntos.map(p => (
           <div key={p.id} className="grupo-punto">
-            <label className="hora-punto"><b>{p.nombre}</b> llega a las
-              <input type="time" value={p.hora} onChange={e => e.target.value && ejecutar(d => { d.puntos.find(x => x.id === p.id)!.hora = e.target.value })} />
-            </label>
-            <div className="edificios">
-              {db.edificios.filter(e => e.puntoId === p.id).map(e => (
-                <button type="button" key={e.id} aria-pressed={e.activo} onClick={() => ejecutar(d => { const x = d.edificios.find(y => y.id === e.id)!; x.activo = !x.activo })}>{e.nombre}{e.activo ? '' : ' (apagado)'}</button>
-              ))}
+            <div className="hora-punto">
+              <input className="nombre-punto" defaultValue={p.nombre} aria-label="Nombre del punto" onBlur={e => { const v = e.target.value.trim(); if (v && v !== p.nombre) decir(ejecutar(d => { d.puntos.find(x => x.id === p.id)!.nombre = v }), 'Nombre actualizado.') }} />
+              <label>llega a las <input type="time" value={p.hora} onChange={e => e.target.value && ejecutar(d => { d.puntos.find(x => x.id === p.id)!.hora = e.target.value })} /></label>
             </div>
+            <ul className="edificios-lista">
+              {db.edificios.filter(e => e.puntoId === p.id).map(e => (
+                <li key={e.id}>
+                  <label className="interruptor"><input type="checkbox" checked={e.activo} onChange={() => ejecutar(d => { const x = d.edificios.find(y => y.id === e.id)!; x.activo = !x.activo })} /><i />{e.nombre}</label>
+                  <button type="button" className="btn enlace chico" onClick={() => ubicar(e.id, e.nombre)}><Icono n="pin" t={16} /> {e.lat === undefined ? 'Guardar ubicación' : 'Ubicación guardada'}</button>
+                </li>
+              ))}
+            </ul>
           </div>
         ))}
         <form className="filtros" onSubmit={e => { e.preventDefault(); const r = ejecutar(d => crearEdificio(d, edif.nombre, edif.puntoId)); decir(r, 'Edificio agregado.'); if (r.ok) setEdif({ ...edif, nombre: '' }) }}>
           <input value={edif.nombre} onChange={e => setEdif({ ...edif, nombre: e.target.value })} placeholder="Nuevo edificio" aria-label="Nuevo edificio" />
           <select value={edif.puntoId} onChange={e => setEdif({ ...edif, puntoId: Number(e.target.value) })} aria-label="Punto de entrega">{db.puntos.map(p => <option key={p.id} value={p.id}>{p.nombre}</option>)}</select>
-          <button className="btn sec">Agregar</button>
+          <button className="btn sec">Agregar edificio</button>
         </form>
-      </section>
-
-      <section className="tarjeta">
-        <h2>Platos <small>{db.platos.filter(p => p.activo).length} activos</small></h2>
-        <form className="filtros" onSubmit={nuevoPlato}>
-          <input value={plato.nombre} onChange={e => setPlato({ ...plato, nombre: e.target.value })} placeholder="Nombre del plato" aria-label="Nombre del plato" />
-          <select value={plato.rol} onChange={e => setPlato({ ...plato, rol: e.target.value as Rol })} aria-label="Tipo">
-            <option value="entrada">Entrada</option><option value="fondo">Fondo</option><option value="adicional">Adicional</option>
-          </select>
-          <input value={plato.variantes} onChange={e => setPlato({ ...plato, variantes: e.target.value })} placeholder="Presas (opcional): Pierna, Pecho" aria-label="Presas" />
-          <button className="btn sec">Crear</button>
+        <form className="filtros" onSubmit={e => { e.preventDefault(); const r = ejecutar(d => crearPunto(d, punto.nombre, punto.hora)); decir(r, 'Punto agregado.'); if (r.ok) setPunto({ ...punto, nombre: '' }) }}>
+          <input value={punto.nombre} onChange={e => setPunto({ ...punto, nombre: e.target.value })} placeholder="Nuevo punto de entrega" aria-label="Nuevo punto de entrega" />
+          <input type="time" value={punto.hora} onChange={e => e.target.value && setPunto({ ...punto, hora: e.target.value })} aria-label="Hora de llegada" />
+          <button className="btn sec">Agregar punto</button>
         </form>
-        <ul className="platos">
-          {db.platos.map(p => (
-            <li key={p.id} className={p.activo ? '' : 'apagado'}>
-              <input defaultValue={p.nombre} aria-label="Nombre" onBlur={e => { const v = e.target.value.trim(); if (v && v !== p.nombre) { ejecutar(d => { d.platos.find(x => x.id === p.id)!.nombre = v }); aviso('Nombre actualizado.') } }} />
-              <small>{p.rol}</small>
-              <button className="btn enlace chico" onClick={() => ejecutar(d => { const x = d.platos.find(y => y.id === p.id)!; x.activo = !x.activo })}>{p.activo ? 'Desactivar' : 'Activar'}</button>
-            </li>
-          ))}
-        </ul>
-      </section>
+      </details>
 
-      <section className="tarjeta">
-        <h2>Usuarios</h2>
+      <details className="tarjeta plegable">
+        <summary><h2>Usuarios</h2></summary>
         <ul className="platos">
           <li><b>Administradora 1</b><small>Todo el sistema</small></li>
           <li><b>Administradora 2</b><small>Todo el sistema</small></li>
           <li><b>Operador de reparto</b><small>Pedidos, cocina, reparto, venta e impresión</small></li>
         </ul>
         <p className="tenue">Cada persona con su clave. Queda registro de quién anuló o cambió algo.</p>
-      </section>
+      </details>
     </>
   )
 }

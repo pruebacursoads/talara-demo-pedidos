@@ -4,22 +4,30 @@ import { Hoja, Icono, Logo, type IconoNombre } from '../../components/ui'
 import { useDB } from '../../lib/store'
 import { fechaLarga, hora12 } from '../../lib/fechas'
 import type { Perfil } from '../../lib/types'
-import { Cocina, Hoy, Pedidos, Reparto, Venta } from './Operacion'
+import { Cocina, Hoy, Pedidos } from './Operacion'
+import Reparto from './Reparto'
+import Venta from './Venta'
 import MenuDia from './MenuDia'
+import Carta from './Carta'
+import Premios from './Premios'
+import Monitoreo from './Monitoreo'
 import { Clientes, Configuracion, Impresion, Reclamaciones, Reportes } from './Gestion'
 
 type Pagina = { ruta: string; nombre: string; icono: IconoNombre; admin?: boolean; corto?: string; el: () => React.ReactNode }
 const PAGINAS: Pagina[] = [
   { ruta: '', nombre: 'Hoy', icono: 'hoy', el: Hoy },
   { ruta: 'menu', nombre: 'Menú del día', icono: 'menu', admin: true, el: MenuDia },
+  { ruta: 'carta', nombre: 'Carta y precios', icono: 'carta', admin: true, el: Carta },
   { ruta: 'pedidos', nombre: 'Pedidos', icono: 'lista', el: Pedidos },
   { ruta: 'cocina', nombre: 'Cocina', icono: 'olla', el: Cocina },
   { ruta: 'reparto', nombre: 'Reparto', icono: 'reparto', el: Reparto },
   { ruta: 'venta', nombre: 'Venta en vehículo', corto: 'Venta', icono: 'venta', el: Venta },
   { ruta: 'impresion', nombre: 'Impresión', icono: 'impresora', el: Impresion },
+  { ruta: 'premios', nombre: 'Sorteos y premios', icono: 'regalo', admin: true, el: Premios },
   { ruta: 'clientes', nombre: 'Clientes', icono: 'personas', admin: true, el: Clientes },
   { ruta: 'reportes', nombre: 'Reportes', icono: 'grafico', admin: true, el: Reportes },
   { ruta: 'reclamos', nombre: 'Reclamaciones', icono: 'libro', admin: true, el: Reclamaciones },
+  { ruta: 'monitoreo', nombre: 'Monitoreo', icono: 'pulso', admin: true, el: Monitoreo },
   { ruta: 'configuracion', nombre: 'Configuración', icono: 'ajustes', admin: true, el: Configuracion },
 ]
 const EN_BARRA = ['', 'pedidos', 'reparto', 'venta']

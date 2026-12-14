@@ -21,6 +21,9 @@ const TRAZOS = {
   personas: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM3 20a6 6 0 0 1 12 0M16 4.5a3.5 3.5 0 0 1 0 6.5M18 14.5a6 6 0 0 1 3 5.5',
   grafico: 'M5 20V11M12 20V4M19 20v-6M3 20h18', ajustes: 'M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M8 14v6', libro: 'M5 4h13v16H7a2 2 0 0 1-2-2zM5 18a2 2 0 0 1 2-2h11',
   copiar: 'M9 9h11v11H9zM5 15H4V4h11v1', salir: 'M10 5H5v14h5M14 8l4 4-4 4M18 12H9', tel: 'M5 4h4l2 5-2.5 1.5a12 12 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A15 15 0 0 1 3 6a2 2 0 0 1 2-2z',
+  carta: 'M6 3v6a3 3 0 0 0 6 0V3M9 3v18M18 3c-2 2-3 5-3 9h3v9', foto: 'M4 8h3l2-3h6l2 3h3v11H4zM12 16.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z',
+  regalo: 'M4 11h16v9H4zM3 7h18v4H3zM12 7v13M12 7C10.5 3 6 3 7 6s5 1 5 1zm0 0c1.5-4 6-4 5-1s-5 1-5 1z', pulso: 'M3 12h4l2-6 4 12 2-6h6',
+  lapiz: 'M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4', arriba: 'M12 19V5M6 11l6-6 6 6', abajo: 'M12 5v14M6 13l6 6 6-6',
 }
 export type IconoNombre = keyof typeof TRAZOS
 export function Icono({ n, t = 20 }: { n: IconoNombre; t?: number }) {

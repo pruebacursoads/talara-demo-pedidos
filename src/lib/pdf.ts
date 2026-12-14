@@ -35,7 +35,15 @@ export function descargarConstancia(c: Constancia) {
   texto(207, 10, c.cuando)
   s += `0.85 0.82 0.76 RG 24 193 m 274 193 l S\n`
   let y = 176
-  for (const l of c.lineas.slice(0, 10)) { texto(y, 9.5, l); y -= 14 }
+  // Cada línea se parte en renglones para que un combo largo no se salga de la hoja.
+  const renglones = c.lineas.flatMap(l => l.split(' ').reduce<string[]>((filas, palabra) => {
+    const ultima = filas[filas.length - 1]
+    if (ultima !== undefined && `${ultima} ${palabra}`.length <= 52) filas[filas.length - 1] = `${ultima} ${palabra}`
+    else filas.push(ultima === undefined ? palabra : `   ${palabra}`)
+    return filas
+  }, []))
+  for (const r of renglones.slice(0, 8)) { texto(y, 9.5, r); y -= 14 }
+  if (renglones.length > 8) { texto(y, 9.5, 'El detalle completo está en la web con tu código.'); y -= 14 }
   s += `0.85 0.82 0.76 RG 24 ${y + 4} m 274 ${y + 4} l S\n`
   texto(y - 16, 14, `Total: ${c.total}`, true)
   texto(30, 8, 'Sin adelanto: pagas al recibir. Este documento no es comprobante de pago.')

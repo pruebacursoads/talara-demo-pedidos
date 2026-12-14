@@ -1,8 +1,8 @@
 // Reglas del negocio. Cada función recibe un BORRADOR de la base; si lanza ErrorNegocio,
 // el almacén descarta el borrador completo (equivale a un ROLLBACK).
-import type { DB, Estado, Etapa, Linea, MenuPlato, Pedido, Reclamo, Rol, Ticket } from './types'
+import type { Categoria, DB, Estado, Etapa, Formula, Linea, MenuPlato, Momento, Pedido, Premio, Reclamo, Ticket } from './types'
 import { ErrorNegocio } from './types'
-import { ahora, fechaCorta, soles } from './fechas'
+import { ahora, diaSemana, esHabil, fechaCorta, hoy, manana, siguienteHabil, soles } from './fechas'
 
 const nextId = (db: DB, tabla: string) => (db.seq[tabla] = (db.seq[tabla] ?? 0) + 1)
 const falla = (mensaje: string): never => { throw new ErrorNegocio(mensaje) }
@@ -12,12 +12,29 @@ export const platoDe = (db: DB, mpId: number) => {
   const mp = db.menuPlatos.find(x => x.id === mpId) ?? falla('Ese plato ya no está en el menú.')
   return { mp, plato: db.platos.find(p => p.id === mp.platoId)! }
 }
-export const precioSuelto = (db: DB, rol: Rol) =>
-  rol === 'entrada' ? db.config.precioEntrada : rol === 'fondo' ? db.config.precioFondo : db.config.precioAdicional
+/** Como platoDe, pero para pintar la pantalla: si el plato ya no está, devuelve undefined. */
+export const fichaDe = (db: DB, mpId: number) => db.platos.find(p => p.id === db.menuPlatos.find(m => m.id === mpId)?.platoId)
+
+export const categorias = (db: DB) => [...db.categorias].sort((a, b) => a.orden - b.orden)
+export const categoriaDe = (db: DB, id: number) => db.categorias.find(c => c.id === id)
+export const textoPartes = (db: DB, partes: number[]) => partes.map(c => categoriaDe(db, c)?.nombre ?? '?').join(' + ')
+
+/** Lo que incluye una forma de pedir, con su bebida. */
+export const textoForma = (db: DB, f: Pick<Formula, 'partes' | 'bebida'>) => textoPartes(db, f.partes) + (f.bebida ? ` + ${db.config.bebida}` : '')
 
 export const menuDe = (db: DB, fecha: string) => db.menus.find(m => m.fecha === fecha)
+/** "Menú de hoy", "Menú de mañana" o "Menú del lunes", con los textos que definió la administradora. */
+export const tituloMenu = (db: DB, fecha: string) => {
+  const c = db.config
+  if (fecha === hoy() || (db.momento === 'vehiculo' && fecha === db.fecha)) return c.tituloHoy
+  return fecha === manana() ? c.tituloManana : c.tituloOtro.replace('{día}', diaSemana(fecha))
+}
 export const platosDeMenu = (db: DB, menuId: number) =>
   db.menuPlatos.filter(m => m.menuId === menuId).map(mp => ({ mp, plato: db.platos.find(p => p.id === mp.platoId)! }))
+export const platosDeParte = (db: DB, menuId: number, categoriaId: number) => platosDeMenu(db, menuId).filter(x => x.plato.categoriaId === categoriaId)
+/** Formas de pedir que hoy se pueden armar: activas y con al menos un plato disponible en cada parte. */
+export const formulasDelMenu = (db: DB, menuId: number) =>
+  db.formulas.filter(f => f.activa && f.partes.every(c => platosDeParte(db, menuId, c).some(x => disponible(x.mp) > 0)))
 
 export const lugarDe = (db: DB, p: Pick<Pedido, 'puntoId' | 'edificioId'>) => {
   const punto = db.puntos.find(x => x.id === p.puntoId)!
@@ -25,6 +42,53 @@ export const lugarDe = (db: DB, p: Pick<Pedido, 'puntoId' | 'edificioId'>) => {
   return { punto, edificio, texto: edificio ? edificio.nombre : punto.nombre }
 }
 
+/* ---------- Una comida: una forma de pedir con sus platos ---------- */
+/** platos[i] responde a formula.partes[i] (ids de menuPlatos; 0 = sin elegir). Los agregados se repiten si piden dos. */
+export interface Comida { formulaId: number; platos: number[]; agregados: number[] }
+
+export const idsComida = (c: Comida) => [...c.platos.filter(Boolean), ...c.agregados]
+export const completa = (db: DB, c: Comida) => {
+  const f = db.formulas.find(x => x.id === c.formulaId)
+  return !!f && f.partes.every((_, i) => !!c.platos[i])
+}
+export const precioComida = (db: DB, c: Comida) =>
+  (db.formulas.find(f => f.id === c.formulaId)?.precio ?? 0) + c.agregados.reduce((s, id) => s + (fichaDe(db, id)?.precio ?? 0), 0)
+
+const contar = (ids: number[]) => [...ids.reduce((m, id) => m.set(id, (m.get(id) ?? 0) + 1), new Map<number, number>())]
+const veces = (nombre: string, n: number) => (n > 1 ? `${n} × ${nombre}` : nombre)
+export const nombresComida = (db: DB, c: Comida) => [
+  ...c.platos.filter(Boolean).map(id => fichaDe(db, id)?.nombre),
+  ...contar(c.agregados).map(([id, n]) => veces(fichaDe(db, id)?.nombre ?? '', n)),
+].join(' + ')
+export const textoLineas = (lineas: Linea[]) => lineas.map(l => veces(l.nombre, l.cantidad)).join(' + ')
+
+/* ---------- Premios de sorteo ---------- */
+export const limpiarCelular = (s: string) => s.replace(/\D/g, '').replace(/^51(?=9\d{8}$)/, '')
+export const premioDe = (db: DB, celular: string, fecha: string) => db.premios.find(p => p.celular === celular && p.desde <= fecha && fecha <= p.hasta)
+export const premioUsado = (db: DB, premioId: number, fecha: string) => db.tickets.some(t => t.premioId === premioId && t.fecha === fecha && !t.anulado)
+/** El premio cubre el menú base; si elige una forma más cara, paga la diferencia. */
+export const valorPremio = (db: DB) => {
+  const precios = db.formulas.filter(f => f.activa && f.premia).map(f => f.precio)
+  return precios.length ? Math.min(...precios) : 0
+}
+
+export function guardarPremio(db: DB, p: Omit<Premio, 'id' | 'hasta'> & { dias: number }) {
+  const nombre = p.nombre.trim() || falla('Escribe el nombre del ganador.')
+  const celular = limpiarCelular(p.celular)
+  if (!/^9\d{8}$/.test(celular)) falla('El celular son 9 dígitos y empieza con 9.')
+  if (!p.desde) falla('Elige desde qué día.')
+  if (!Number.isInteger(p.dias) || p.dias < 1 || p.dias > 60) falla('Indica cuántos días de atención.')
+  const desde = esHabil(p.desde) ? p.desde : siguienteHabil(p.desde)
+  let hasta = desde
+  for (let i = 1; i < p.dias; i++) hasta = siguienteHabil(hasta)
+  if (db.premios.some(x => x.celular === celular && x.desde <= hasta && desde <= x.hasta)) falla('Ese celular ya tiene un premio en esas fechas.')
+  db.premios.unshift({ id: nextId(db, 'premios'), nombre, celular, puntoId: p.puntoId, desde, hasta, motivo: p.motivo.trim() || 'Sorteo' })
+}
+export function quitarPremio(db: DB, id: number) {
+  db.premios = db.premios.filter(x => x.id !== id)
+}
+
+/* ---------- Pedidos ---------- */
 const alerta = (db: DB, tipo: DB['alertas'][number]['tipo'], texto: string) =>
   db.alertas.unshift({ id: nextId(db, 'alertas'), tipo, texto, at: ahora() })
 
@@ -39,15 +103,9 @@ function reservar(db: DB, mpId: number, cantidad: number) {
   else if (antes > db.config.umbral && despues <= db.config.umbral) alerta(db, 'stock', `Quedan ${despues} de ${plato.nombre} (${fechaCorta(fecha)}).`)
 }
 
-export interface Comida { entrada?: number; fondo?: number; extra?: number } // ids de menuPlatos
 export interface PedidoNuevo {
   origen: 'web' | 'vehiculo'; comidas: Comida[]; puntoId: number; edificioId?: number; nombre: string; celular?: string
   observaciones?: string; dispositivo?: string; usarPremio?: boolean; aceptaMarketing?: boolean
-}
-
-export const precioComida = (db: DB, menuPrecio: number, c: Comida) => {
-  const base = c.entrada && c.fondo ? menuPrecio : c.fondo ? db.config.precioFondo : db.config.precioEntrada
-  return base + (c.extra ? db.config.precioAdicional : 0)
 }
 
 export const clienteDelDispositivo = (db: DB, token: string) => {
@@ -65,14 +123,14 @@ const codigoNuevo = (db: DB) => {
 
 export function registrarPedido(db: DB, n: PedidoNuevo): Pedido {
   const menu = menuDe(db, db.fecha) ?? falla('Todavía no hay menú publicado.')
-  if (!n.comidas.length) falla('Agrega al menos un menú o un plato.')
+  if (!n.comidas.length) falla('Agrega al menos un menú.')
   if (n.comidas.length > 10) falla('El máximo es 10 comidas por pedido. Escríbenos para pedidos grandes.')
   const web = n.origen === 'web'
   let celular: string | undefined
   if (web) {
     if (db.momento !== 'abierto') falla(`Las reservas cierran a las ${db.config.horaCierre}.`)
     if (!n.nombre.trim()) falla('Escribe tu nombre.')
-    celular = (n.celular ?? '').replace(/\D/g, '').replace(/^51(?=9\d{8}$)/, '')
+    celular = limpiarCelular(n.celular ?? '')
     if (!/^9\d{8}$/.test(celular)) falla('Revisa tu celular: son 9 dígitos y empieza con 9.')
     if (!db.edificios.some(e => e.id === n.edificioId && e.puntoId === n.puntoId && e.activo)) falla('Elige tu edificio.')
   }
@@ -96,37 +154,47 @@ export function registrarPedido(db: DB, n: PedidoNuevo): Pedido {
     clienteId = cli.id
   }
 
+  const creado = ahora()
+  const estado: Estado = web ? 'reservado' : 'entregado'
   const pedido: Pedido = {
     id: nextId(db, 'pedidos'), codigo: codigoNuevo(db), origen: n.origen, clienteId, menuId: menu.id, fecha: menu.fecha,
     puntoId: n.puntoId, edificioId: n.edificioId, nombre: web ? n.nombre.trim() : n.nombre || 'Venta en vehículo', celular,
     observaciones: n.observaciones?.trim() || undefined, total: 0, descuento: 0,
-    estado: web ? 'reservado' : 'entregado', creadoAt: ahora(), dispositivo: n.dispositivo,
+    estado, tiempos: { [estado]: creado }, creadoAt: creado, dispositivo: n.dispositivo,
   }
   db.pedidos.unshift(pedido)
 
   let premio = !!n.usarPremio
+  const regalo = celular ? premioDe(db, celular, menu.fecha) : undefined
+  let porRegalar = !!regalo && !premioUsado(db, regalo.id, menu.fecha)
   for (const c of n.comidas) {
-    if (!c.entrada && !c.fondo) falla('Cada comida necesita una entrada o un fondo.')
+    const f = db.formulas.find(x => x.id === c.formulaId && x.activa) ?? falla('Esa forma de pedir ya no está disponible.')
+    if (c.platos.length !== f.partes.length || !completa(db, c)) falla(`"${f.nombre}": falta elegir un plato.`)
+    if (c.agregados.length && !f.agregados) falla(`"${f.nombre}" no permite agregados.`)
     const lineas: Linea[] = []
-    const agregar = (mpId: number, rol: Rol) => {
+    const agregar = (mpId: number, categoriaId: number | null, cantidad: number) => {
       const { plato, mp } = platoDe(db, mpId)
-      if (plato.rol !== rol || mp.menuId !== menu.id) falla('Hay un plato que no corresponde al menú de hoy.')
-      reservar(db, mpId, 1)
-      lineas.push({ mpId, rol, nombre: plato.nombre, cantidad: 1 })
+      const corresponde = categoriaId === null ? !!categoriaDe(db, plato.categoriaId)?.agregado : plato.categoriaId === categoriaId
+      if (!corresponde || mp.menuId !== menu.id) falla('Hay un plato que no corresponde al menú de hoy.')
+      reservar(db, mpId, cantidad)
+      lineas.push({ mpId, nombre: plato.nombre, cantidad, agregado: categoriaId === null || undefined })
     }
-    if (c.entrada) agregar(c.entrada, 'entrada')
-    if (c.fondo) agregar(c.fondo, 'fondo')
-    if (c.extra) agregar(c.extra, 'adicional')
+    f.partes.forEach((categoria, i) => agregar(c.platos[i], categoria, 1))
+    contar(c.agregados).forEach(([mpId, cantidad]) => agregar(mpId, null, cantidad))
     const clave = `ticket:${menu.fecha}`
     const t: Ticket = {
       id: nextId(db, 'tickets'), pedidoId: pedido.id, fecha: menu.fecha, numero: nextId(db, clave),
-      tipo: c.entrada && c.fondo ? 'menu' : 'suelto', lineas, precio: precioComida(db, menu.precio, c), descuento: 0, anulado: false, impresiones: 0,
+      formula: f.nombre, premia: f.premia, bebida: f.bebida ? db.config.bebida : undefined, lineas, precio: precioComida(db, c), descuento: 0, anulado: false, impresiones: 0,
     }
-    if (premio && t.tipo === 'menu') {
-      const f = db.fidelidad.find(x => x.clienteId === clienteId)
-      if (!esSuyo || !f || f.disponibles < 1) falla('No hay un menú gratis disponible.')
-      f!.disponibles -= 1
-      t.descuento = menu.precio
+    if (porRegalar && f.premia) {
+      t.premioId = regalo!.id
+      t.descuento = Math.min(f.precio, valorPremio(db))
+      porRegalar = false
+    } else if (premio && f.premia) {
+      const saldo = db.fidelidad.find(x => x.clienteId === clienteId)
+      if (!esSuyo || !saldo || saldo.disponibles < 1) falla('No hay un menú gratis disponible.')
+      saldo!.disponibles -= 1
+      t.descuento = f.precio
       premio = false
     }
     db.tickets.push(t)
@@ -137,35 +205,57 @@ export function registrarPedido(db: DB, n: PedidoNuevo): Pedido {
   return pedido
 }
 
-export function anular(db: DB, pedidoId: number, por: 'cliente' | 'negocio', motivo: string) {
-  const p = db.pedidos.find(x => x.id === pedidoId)!
+/* ---------- Anulaciones (todo el pedido o un solo ticket) ---------- */
+function permitirAnular(db: DB, p: Pedido, por: 'cliente' | 'negocio') {
   if (p.estado === 'anulado' || p.estado === 'entregado') falla('Este pedido ya no se puede anular.')
   if (por === 'cliente' && (db.momento !== 'abierto' || p.estado !== 'reservado' || p.fecha !== db.fecha)) {
     falla(`Las anulaciones desde la web son hasta las ${db.config.horaCierre}. Escríbenos por WhatsApp.`)
   }
-  for (const t of db.tickets.filter(x => x.pedidoId === p.id && !x.anulado)) {
-    for (const l of t.lineas) platoDe(db, l.mpId).mp.vendidos -= l.cantidad
-    t.anulado = true
-    if (t.descuento) {
-      const f = db.fidelidad.find(x => x.clienteId === p.clienteId)
-      if (f) f.disponibles += 1
-    }
+}
+
+function liberar(db: DB, p: Pedido, t: Ticket) {
+  for (const l of t.lineas) platoDe(db, l.mpId).mp.vendidos -= l.cantidad
+  t.anulado = true
+  if (t.descuento && !t.premioId) {
+    const f = db.fidelidad.find(x => x.clienteId === p.clienteId)
+    if (f) f.disponibles += 1
   }
+}
+
+export function anular(db: DB, pedidoId: number, por: 'cliente' | 'negocio', motivo: string) {
+  const p = db.pedidos.find(x => x.id === pedidoId)!
+  permitirAnular(db, p, por)
+  for (const t of db.tickets.filter(x => x.pedidoId === p.id && !x.anulado)) liberar(db, p, t)
   p.estado = 'anulado'
+  p.tiempos.anulado = ahora()
   p.anuladoPor = por
   p.motivo = motivo
   alerta(db, 'anulacion', `${p.codigo} (${p.nombre}) anulado por el ${por}. ${soles(p.total)}.`)
 }
 
-const ORDEN: Estado[] = ['reservado', 'en_preparacion', 'listo', 'entregado']
-export const SIGUIENTE: Partial<Record<Estado, Estado>> = { reservado: 'en_preparacion', en_preparacion: 'listo', listo: 'entregado' }
+export function anularTicket(db: DB, ticketId: number, por: 'cliente' | 'negocio', motivo: string) {
+  const t = db.tickets.find(x => x.id === ticketId && !x.anulado) ?? falla('Ese ticket ya está anulado.')
+  const p = db.pedidos.find(x => x.id === t.pedidoId)!
+  if (db.tickets.filter(x => x.pedidoId === p.id && !x.anulado).length === 1) return anular(db, p.id, por, motivo)
+  permitirAnular(db, p, por)
+  liberar(db, p, t)
+  p.total -= t.precio - t.descuento
+  p.descuento -= t.descuento
+  alerta(db, 'anulacion', `${p.codigo} (${p.nombre}): se anuló el ticket ${t.numero} por el ${por}.`)
+}
+
+/* ---------- Seguimiento: el pedido avanza solo o con un toque para muchos ---------- */
+export const ORDEN: Estado[] = ['reservado', 'en_preparacion', 'en_camino', 'en_puerta', 'entregado']
+export const SIGUIENTE: Partial<Record<Estado, Estado>> = { reservado: 'en_preparacion', en_preparacion: 'en_camino', en_camino: 'en_puerta', en_puerta: 'entregado' }
+const antesDe = (p: Pedido, estado: Estado) => ORDEN.indexOf(p.estado) < ORDEN.indexOf(estado)
 
 export function avanzar(db: DB, pedidoId: number, a: Estado) {
   const p = db.pedidos.find(x => x.id === pedidoId)!
-  if (ORDEN.indexOf(a) <= ORDEN.indexOf(p.estado) || p.estado === 'anulado' || p.estado === 'entregado') falla('El pedido no puede volver a un estado anterior.')
+  if (p.estado === 'anulado' || p.estado === 'entregado' || !antesDe(p, a)) falla('El pedido no puede volver a un estado anterior.')
   p.estado = a
+  p.tiempos[a] = ahora()
   if (a !== 'entregado' || !p.clienteId || !db.config.fidelidad) return
-  const menus = db.tickets.filter(t => t.pedidoId === p.id && !t.anulado && t.tipo === 'menu' && !t.descuento).length
+  const menus = db.tickets.filter(t => t.pedidoId === p.id && !t.anulado && t.premia && !t.descuento).length
   if (!menus) return
   let f = db.fidelidad.find(x => x.clienteId === p.clienteId)
   if (!f) db.fidelidad.push((f = { clienteId: p.clienteId, acumulados: 0, disponibles: 0 }))
@@ -174,14 +264,40 @@ export function avanzar(db: DB, pedidoId: number, a: Estado) {
   f.acumulados = total % db.config.premioCada
 }
 
-export function publicarMenu(db: DB, fecha: string, precio: number, refresco: string, platos: { platoId: number; stock: number }[]) {
+/** Reservas web de hoy que todavía no se entregan. */
+export const porEntregar = (db: DB) =>
+  db.pedidos.filter(p => p.fecha === db.fecha && p.origen === 'web' && p.estado !== 'anulado' && p.estado !== 'entregado')
+
+function moverTodos(db: DB, pedidos: Pedido[], a: Estado) {
+  const lista = pedidos.filter(p => antesDe(p, a))
+  lista.forEach(p => avanzar(db, p.id, a))
+  return lista.length
+}
+export const cerrarReservas = (db: DB) => moverTodos(db, porEntregar(db), 'en_preparacion')
+export const salirAlPunto = (db: DB, puntoId: number) => moverTodos(db, porEntregar(db).filter(p => p.puntoId === puntoId), 'en_camino')
+export const llegarAlEdificio = (db: DB, edificioId: number) => moverTodos(db, porEntregar(db).filter(p => p.edificioId === edificioId), 'en_puerta')
+
+/** A la hora de cierre las reservas pasan solas a cocina. */
+export function cambiarMomento(db: DB, momento: Momento) {
+  db.momento = momento
+  if (momento === 'vehiculo') cerrarReservas(db)
+}
+
+/** Distancia en metros entre dos coordenadas. */
+export function metros(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
+  const rad = (g: number) => (g * Math.PI) / 180
+  const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2
+  return 2 * 6371000 * Math.asin(Math.sqrt(h))
+}
+
+/* ---------- Menú del día ---------- */
+export function publicarMenu(db: DB, fecha: string, platos: { platoId: number; stock: number }[]) {
   if (menuDe(db, fecha)) falla('El menú de ese día ya está publicado. Ajusta el stock en la otra pestaña.')
-  if (!(precio > 0)) falla('Indica el precio del menú.')
   const con = platos.filter(p => p.stock > 0)
-  const hay = (rol: Rol) => con.some(x => db.platos.find(p => p.id === x.platoId)!.rol === rol)
-  if (!hay('entrada') || !hay('fondo')) falla('El menú necesita al menos una entrada y un plato de fondo con stock.')
+  const partes = new Set(con.map(x => db.platos.find(p => p.id === x.platoId)!.categoriaId))
+  if (!db.formulas.some(f => f.activa && f.partes.every(c => partes.has(c)))) falla('Con esos platos no se puede armar ningún menú: agrega al menos un plato de cada parte.')
   const id = nextId(db, 'menus')
-  db.menus.push({ id, fecha, precio, refresco: refresco.trim() || 'Refresco del día' })
+  db.menus.push({ id, fecha })
   for (const p of con) db.menuPlatos.push({ id: nextId(db, 'menuPlatos'), menuId: id, platoId: p.platoId, stock: p.stock, vendidos: 0 })
 }
 
@@ -191,10 +307,110 @@ export function ajustarStock(db: DB, mpId: number, stock: number) {
   mp.stock = stock
 }
 
+export function agregarAlMenu(db: DB, menuId: number, platoId: number, stock: number) {
+  if (db.menuPlatos.some(m => m.menuId === menuId && m.platoId === platoId)) falla('Ese plato ya está en el menú.')
+  db.menuPlatos.push({ id: nextId(db, 'menuPlatos'), menuId, platoId, stock, vendidos: 0 })
+}
+
+export function quitarDelMenu(db: DB, mpId: number) {
+  const { mp, plato } = platoDe(db, mpId)
+  if (mp.vendidos || db.tickets.some(t => t.lineas.some(l => l.mpId === mpId))) falla(`${plato.nombre} ya tiene pedidos: usa "Se acabó".`)
+  db.menuPlatos = db.menuPlatos.filter(m => m.id !== mpId)
+}
+
 export function imprimir(db: DB, ticketIds: number[]) {
   for (const t of db.tickets) if (ticketIds.includes(t.id)) t.impresiones += 1
 }
 
+/* ---------- Carta: platos, formas de pedir y partes del menú ---------- */
+export interface DatosPlato {
+  id?: number; nombre: string; categoriaId: number; grupo: string; descripcion: string
+  precio: number; foto?: string; presas: string; activo: boolean
+}
+
+export function guardarPlato(db: DB, d: DatosPlato) {
+  const nombre = d.nombre.trim() || falla('Escribe el nombre del plato.')
+  const categoria = categoriaDe(db, d.categoriaId) ?? falla('Elige la parte del menú.')
+  if (categoria.agregado && !(d.precio > 0)) falla('Los agregados necesitan un precio.')
+  const comun = {
+    categoriaId: d.categoriaId, grupo: d.grupo.trim() || undefined, descripcion: d.descripcion.trim() || undefined,
+    foto: d.foto, precio: categoria.agregado ? d.precio : undefined, activo: d.activo,
+  }
+  const presas = [...new Set(d.presas.split(',').map(s => s.trim()).filter(Boolean))]
+  const actual = db.platos.find(p => p.id === d.id)
+  // Las presas de un mismo plato comparten nombre, foto y descripción: se editan juntas.
+  const hermanos = actual ? db.platos.filter(p => (actual.familia ? p.familia === actual.familia : p.id === actual.id)) : []
+  if (db.platos.some(p => !hermanos.includes(p) && (p.familia ?? p.nombre).toLowerCase() === nombre.toLowerCase())) falla(`"${nombre}" ya existe.`)
+  const crear = (datos: Omit<DB['platos'][number], 'id'>) => db.platos.push({ id: nextId(db, 'platos'), ...datos })
+  if (!presas.length) {
+    if (actual?.familia) falla('Deja al menos una presa, o desactiva el plato.')
+    if (actual) Object.assign(actual, comun, { nombre })
+    else crear({ ...comun, nombre })
+    return
+  }
+  const deLaPresa = (v: string) => ({ ...comun, nombre: `${nombre} (${v.toLowerCase()})`, familia: nombre, variante: v })
+  presas.forEach((v, i) => {
+    const h = hermanos.find(p => p.variante?.toLowerCase() === v.toLowerCase()) ?? (i === 0 && actual && !actual.familia ? actual : undefined)
+    if (h) Object.assign(h, deLaPresa(v))
+    else crear(deLaPresa(v))
+  })
+  for (const h of hermanos) {
+    if (h.variante && !presas.some(v => v.toLowerCase() === h.variante!.toLowerCase())) Object.assign(h, deLaPresa(h.variante), { activo: false })
+  }
+}
+
+export function guardarFormula(db: DB, f: Omit<Formula, 'id'> & { id?: number }) {
+  const nombre = f.nombre.trim() || falla('Ponle un nombre.')
+  if (!(f.precio > 0)) falla('Indica el precio.')
+  if (!f.partes.length) falla('Elige al menos una parte del menú.')
+  const orden = (id: number) => categoriaDe(db, id)!.orden
+  const datos = { ...f, nombre, partes: [...f.partes].sort((a, b) => orden(a) - orden(b)) }
+  const actual = db.formulas.find(x => x.id === f.id)
+  if (actual) Object.assign(actual, datos)
+  else db.formulas.push({ ...datos, id: nextId(db, 'formulas') })
+}
+
+export function borrarFormula(db: DB, id: number) {
+  db.formulas = db.formulas.filter(f => f.id !== id)
+}
+
+export function guardarCategoria(db: DB, c: Pick<Categoria, 'nombre' | 'agregado'> & { id?: number }) {
+  const nombre = c.nombre.trim() || falla('Escribe el nombre.')
+  if (db.categorias.some(x => x.id !== c.id && x.nombre.toLowerCase() === nombre.toLowerCase())) falla(`"${nombre}" ya existe.`)
+  const actual = db.categorias.find(x => x.id === c.id)
+  if (actual) actual.nombre = nombre
+  else db.categorias.push({ id: nextId(db, 'categorias'), nombre, agregado: c.agregado, orden: Math.max(0, ...db.categorias.map(x => x.orden)) + 1 })
+}
+
+export function moverCategoria(db: DB, id: number, paso: -1 | 1) {
+  const lista = categorias(db)
+  const i = lista.findIndex(c => c.id === id)
+  const otra = lista[i + paso]
+  if (!otra) return
+  const actual = lista[i]
+  ;[actual.orden, otra.orden] = [otra.orden, actual.orden]
+  const orden = (c: number) => categoriaDe(db, c)!.orden
+  for (const f of db.formulas) f.partes.sort((a, b) => orden(a) - orden(b))
+}
+
+export function borrarCategoria(db: DB, id: number) {
+  if (db.platos.some(p => p.categoriaId === id)) falla('Tiene platos: cámbialos de parte o desactívalos.')
+  if (db.formulas.some(f => f.partes.includes(id))) falla('Hay una forma de pedir que la usa.')
+  db.categorias = db.categorias.filter(c => c.id !== id)
+}
+
+export function crearEdificio(db: DB, nombre: string, puntoId: number) {
+  if (!nombre.trim()) falla('Escribe el nombre del edificio.')
+  if (db.edificios.some(e => e.nombre.toLowerCase() === nombre.trim().toLowerCase())) falla('Ese edificio ya existe.')
+  db.edificios.push({ id: nextId(db, 'edificios'), puntoId, nombre: nombre.trim(), activo: true })
+}
+
+export function crearPunto(db: DB, nombre: string, hora: string) {
+  if (!nombre.trim()) falla('Escribe el nombre del punto de entrega.')
+  db.puntos.push({ id: nextId(db, 'puntos'), nombre: nombre.trim(), hora })
+}
+
+/* ---------- Visitas y reclamos ---------- */
 const ETAPAS: Etapa[] = ['vio_menu', 'armo_pedido', 'inicio_datos', 'confirmo']
 export function visita(db: DB) {
   const id = nextId(db, 'visitas')
@@ -213,20 +429,4 @@ export function registrarReclamo(db: DB, r: Omit<Reclamo, 'id' | 'codigo' | 'at'
   db.reclamos.unshift({ ...r, id, codigo, at: ahora(), atendido: false })
   alerta(db, 'reclamo', `${r.tipo} ${codigo} de ${r.nombre}.`)
   return codigo
-}
-
-export function crearPlato(db: DB, nombre: string, rol: Rol, variantes: string) {
-  const base = nombre.trim() || falla('Escribe el nombre del plato.')
-  const lista = variantes.split(',').map(v => v.trim()).filter(Boolean)
-  for (const v of lista.length ? lista : [undefined]) {
-    const completo = v ? `${base} (${v.toLowerCase()})` : base
-    if (db.platos.some(p => p.nombre.toLowerCase() === completo.toLowerCase())) falla(`"${completo}" ya existe.`)
-    db.platos.push({ id: nextId(db, 'platos'), nombre: completo, rol, familia: v ? base : undefined, variante: v, activo: true })
-  }
-}
-
-export function crearEdificio(db: DB, nombre: string, puntoId: number) {
-  if (!nombre.trim()) falla('Escribe el nombre del edificio.')
-  if (db.edificios.some(e => e.nombre.toLowerCase() === nombre.trim().toLowerCase())) falla('Ese edificio ya existe.')
-  db.edificios.push({ id: nextId(db, 'edificios'), puntoId, nombre: nombre.trim(), activo: true })
 }

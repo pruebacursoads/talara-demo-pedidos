@@ -2,11 +2,11 @@ import { useState, type Dispatch, type FormEvent, type SetStateAction } from 're
 import { Navigate, useNavigate } from 'react-router-dom'
 import Marco from './Marco'
 import { TextoPrivacidad } from './Legal'
-import { Hoja } from '../../components/ui'
+import { Hoja, Icono } from '../../components/ui'
 import { idVisita, Lineas } from './Inicio'
 import { ejecutar, useDB, useToken } from '../../lib/store'
-import { clienteDelDispositivo, etapaVisita, menuDe, precioComida, registrarPedido, type Comida } from '../../lib/reglas'
-import { fechaLarga, hora12, soles } from '../../lib/fechas'
+import { clienteDelDispositivo, etapaVisita, menuDe, precioComida, premioDe, premioUsado, registrarPedido, tituloMenu, valorPremio, type Comida } from '../../lib/reglas'
+import { fechaCorta, fechaLarga, hora12, soles } from '../../lib/fechas'
 
 export default function Datos({ carrito, setCarrito }: { carrito: Comida[]; setCarrito: Dispatch<SetStateAction<Comida[]>> }) {
   const db = useDB()
@@ -29,9 +29,16 @@ export default function Datos({ carrito, setCarrito }: { carrito: Comida[]; setC
   if (!menu || !carrito.length) return <Navigate to="/" replace />
 
   const saldo = cliente && db.config.fidelidad ? db.fidelidad.find(f => f.clienteId === cliente.id)?.disponibles ?? 0 : 0
-  const hayMenu = carrito.some(c => c.entrada && c.fondo)
-  const usaPremio = premio && saldo > 0 && hayMenu && celular === cliente?.celular
-  const total = carrito.reduce((s, c) => s + precioComida(db, menu.precio, c), 0) - (usaPremio ? menu.precio : 0)
+  // Con los 9 dígitos se busca si ese celular ganó un sorteo para el día del menú.
+  const regalo = premioDe(db, celular, menu.fecha)
+  const usado = !!regalo && premioUsado(db, regalo.id, menu.fecha)
+  const proximo = regalo ? undefined : db.premios.find(p => p.celular === celular && p.desde > menu.fecha)
+  const premiables = carrito.map(c => db.formulas.find(f => f.id === c.formulaId)).filter(f => f?.premia)
+  const descuentoRegalo = regalo && !usado && premiables[0] ? Math.min(premiables[0].precio, valorPremio(db)) : 0
+  // El menú gratis por fidelidad va en la siguiente comida que cuente para el premio.
+  const gratis = premiables[descuentoRegalo ? 1 : 0]?.precio ?? 0
+  const usaPremio = premio && saldo > 0 && gratis > 0 && celular === cliente?.celular
+  const total = carrito.reduce((s, c) => s + precioComida(db, c), 0) - descuentoRegalo - (usaPremio ? gratis : 0)
   const edificio = db.edificios.find(e => e.id === edificioId)
   const empezo = () => { if (idVisita()) ejecutar(d => etapaVisita(d, idVisita(), 'inicio_datos')) }
 
@@ -80,10 +87,19 @@ export default function Datos({ carrito, setCarrito }: { carrito: Comida[]; setC
           </label>
         </fieldset>
         <fieldset>
-          <legend>Tu pedido para el {fechaLarga(menu.fecha)}</legend>
-          <Lineas carrito={carrito} setCarrito={setCarrito} precio={menu.precio} />
-          {saldo > 0 && hayMenu && (
-            <label className="casilla-linea premio"><input type="checkbox" checked={premio} onChange={e => setPremio(e.target.checked)} /> Usar mi menú gratis (− {soles(menu.precio)})</label>
+          <legend>{tituloMenu(db, menu.fecha)} <small className="tenue">{fechaLarga(menu.fecha)}</small></legend>
+          <Lineas carrito={carrito} setCarrito={setCarrito} />
+          {regalo && (
+            <p className="premio-aviso" role="status">
+              <Icono n="regalo" t={24} />
+              <span>{usado ? 'Ya usaste tu menú gratis de este día.' : descuentoRegalo
+                ? `¡Este número tiene premio! Un menú gratis al día hasta el ${fechaCorta(regalo.hasta)}. Se descuentan ${soles(descuentoRegalo)}.`
+                : 'Este número tiene premio: agrega un menú completo para usarlo.'}</span>
+            </p>
+          )}
+          {proximo && <p className="nota">Este número tiene un premio que empieza el {fechaLarga(proximo.desde)}.</p>}
+          {saldo > 0 && gratis > 0 && (
+            <label className="casilla-linea premio"><input type="checkbox" checked={premio} onChange={e => setPremio(e.target.checked)} /> Usar mi menú gratis (− {soles(gratis)})</label>
           )}
           <div className="total"><span>Total a pagar al recibir</span><b>{soles(total)}</b></div>
         </fieldset>

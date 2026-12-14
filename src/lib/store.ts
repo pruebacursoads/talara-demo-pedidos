@@ -4,7 +4,7 @@ import { useSyncExternalStore } from 'react'
 import type { DB } from './types'
 import { ErrorNegocio } from './types'
 import { crearBaseInicial, TOKEN_FRECUENTE, VERSION } from './seed'
-import { hoy, siguienteHabil } from './fechas'
+import { hoy } from './fechas'
 
 const KEY = 'talara-demo-v2'
 const subs = new Set<() => void>()
@@ -16,7 +16,8 @@ const escribir = (k: string, v: string) => { try { localStorage.setItem(k, v) } 
 function cargar(): DB {
   try {
     const d = JSON.parse(leer(KEY) ?? 'null') as DB | null
-    if (d && d.version === VERSION && d.fecha === siguienteHabil(hoy())) return d
+    // Lo que se pruebe se conserva hasta que pasa el día de entrega; recién ahí se arma un día nuevo.
+    if (d && d.version === VERSION && d.fecha >= hoy()) return d
   } catch { /* datos dañados: se regeneran */ }
   const nueva = crearBaseInicial()
   escribir(KEY, JSON.stringify(nueva))

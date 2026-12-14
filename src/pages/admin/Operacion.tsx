@@ -1,24 +1,29 @@
-// Lo que se usa mientras se atiende: Hoy, Pedidos, Cocina, Reparto y Venta en vehículo.
+// Lo que se usa mientras se atiende: Hoy, Pedidos y Cocina.
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import Foto from '../../components/Foto'
 import { Hoja, Icono, useAviso } from '../../components/ui'
 import Ticket80 from '../../components/Ticket80'
 import { ejecutar, useDB } from '../../lib/store'
-import { anular, avanzar, disponible, lugarDe, menuDe, platosDeMenu, precioComida, registrarPedido, SIGUIENTE, type Comida } from '../../lib/reglas'
-import { cuando, diaHabilAnterior, fechaCorta, hora12, horaDe, soles } from '../../lib/fechas'
+import {
+  anular, anularTicket, avanzar, cambiarMomento, categorias, disponible, lugarDe, menuDe, platosDeMenu, platosDeParte, SIGUIENTE, textoLineas,
+} from '../../lib/reglas'
+import { diaHabilAnterior, fechaCorta, hora12, horaDe, soles } from '../../lib/fechas'
 import type { DB, Estado, Pedido } from '../../lib/types'
 import { useImprimir } from './useImprimir'
 
-export const NOMBRES: Record<Estado, string> = { reservado: 'Reservado', en_preparacion: 'En preparación', listo: 'Listo', entregado: 'Entregado', anulado: 'Anulado' }
-const ACCION: Partial<Record<Estado, string>> = { reservado: 'Pasar a cocina', en_preparacion: 'Marcar listo', listo: 'Marcar entregado' }
+export const NOMBRES: Record<Estado, string> = { reservado: 'Reservado', en_preparacion: 'En cocina', en_camino: 'En camino', en_puerta: 'En el edificio', entregado: 'Entregado', anulado: 'Anulado' }
+const ACCION: Partial<Record<Estado, string>> = { reservado: 'Pasar a cocina', en_preparacion: 'Salió a reparto', en_camino: 'Llegó al edificio', en_puerta: 'Marcar entregado' }
 export const Chip = ({ e }: { e: Estado }) => <span className={`chip ${e}`}>{NOMBRES[e]}</span>
 
 const delDia = (db: DB) => db.pedidos.filter(p => p.fecha === db.fecha)
 const ticketsDe = (db: DB, p: Pedido) => db.tickets.filter(t => t.pedidoId === p.id)
-export const resumenPedido = (db: DB, p: Pedido) => ticketsDe(db, p).map(t => t.lineas.map(l => l.nombre).join(' + ')).join(' | ')
+export const resumenPedido = (db: DB, p: Pedido) =>
+  ticketsDe(db, p).filter(t => p.estado === 'anulado' || !t.anulado).map(t => textoLineas(t.lineas)).join(' | ')
 
 export function Hoy() {
   const db = useDB()
+  const aviso = useAviso()
   const vivos = delDia(db).filter(p => p.estado !== 'anulado')
   const tickets = db.tickets.filter(t => t.fecha === db.fecha && !t.anulado)
   const venta = vivos.reduce((s, p) => s + p.total, 0)
@@ -28,12 +33,13 @@ export function Hoy() {
   const c = db.config
 
   const agenda = [
-    { hora: `${fechaCorta(diaHabilAnterior(db.fecha))} · ${hora12(c.horaPublica)}`, que: 'Publicar el menú', hecho: db.momento !== 'previo', a: 'menu' },
-    { hora: hora12(c.horaCierre), que: 'Cierran las reservas', hecho: db.momento === 'vehiculo', a: 'pedidos' },
+    { hora: `${fechaCorta(diaHabilAnterior(db.fecha))}${c.publicacionActiva ? ` · ${hora12(c.horaPublica)}` : ''}`, que: 'Publicar el menú', hecho: db.momento !== 'previo', a: 'menu' },
+    { hora: `${hora12(c.horaCierre)} · automático`, que: 'Cierran las reservas y pasan a cocina', hecho: db.momento === 'vehiculo', a: 'pedidos' },
     { hora: hora12(c.horaCierre), que: sinImprimir ? `Imprimir ${sinImprimir} tickets` : 'Tickets impresos', hecho: !sinImprimir, a: 'impresion' },
     ...db.puntos.map(p => ({ hora: hora12(p.hora), que: `Entregar en ${p.nombre}`, hecho: vivos.filter(x => x.puntoId === p.id).every(x => x.estado === 'entregado'), a: 'reparto' })),
   ]
   const siguiente = agenda.findIndex(x => !x.hecho)
+  const quedan = menu ? platosDeMenu(db, menu.id).sort((a, b) => disponible(a.mp) - disponible(b.mp)).slice(0, 6) : []
 
   return (
     <>
@@ -56,22 +62,29 @@ export function Hoy() {
               </li>
             ))}
           </ol>
+          {db.momento === 'abierto' && (
+            <button className="btn sec chico" onClick={() => {
+              const r = ejecutar(d => cambiarMomento(d, 'vehiculo'))
+              aviso(r.ok ? 'Reservas cerradas: los pedidos pasaron a cocina.' : r.error, r.ok ? 'ok' : 'mal')
+            }}>Cerrar reservas ahora</button>
+          )}
         </section>
         <section className="tarjeta">
-          <h2>Lo que queda</h2>
-          {menu ? platosDeMenu(db, menu.id).sort((a, b) => disponible(a.mp) - disponible(b.mp)).slice(0, 7).map(({ mp, plato }) => (
+          <h2>Lo que se está acabando</h2>
+          {quedan.map(({ mp, plato }) => (
             <div className="barra-stock" key={mp.id}>
               <span>{plato.nombre}</span><b className={disponible(mp) <= c.umbral ? 'poco' : ''}>{disponible(mp)} de {mp.stock}</b>
               <i><em style={{ width: `${(disponible(mp) / Math.max(1, mp.stock)) * 100}%` }} /></i>
             </div>
-          )) : <p className="tenue">Sin menú publicado.</p>}
+          ))}
+          {!menu && <p className="tenue">Sin menú publicado.</p>}
         </section>
       </div>
       <section className="tarjeta">
         <h2>Avisos</h2>
         {!db.alertas.length && <p className="tenue">Sin novedades.</p>}
         <ul className="alertas">
-          {db.alertas.slice(0, 6).map(a => <li key={a.id} className={a.tipo}><small>{horaDe(a.at)}</small> {a.texto}</li>)}
+          {db.alertas.slice(0, 6).map(a => <li key={a.id} className={`al-${a.tipo}`}><small>{horaDe(a.at)}</small> {a.texto}</li>)}
         </ul>
         <p className="tenue">En la versión final estos avisos llegan como notificación al celular de las administradoras, sin costo.</p>
       </section>
@@ -86,9 +99,10 @@ export function Pedidos() {
   const [busca, setBusca] = useState('')
   const [abierto, setAbierto] = useState(0)
   const q = busca.trim().toLowerCase()
-  const lista = delDia(db)
-    .filter(p => (!edificio || p.edificioId === edificio) && (!estado || p.estado === estado))
+  const base = delDia(db)
+    .filter(p => !edificio || p.edificioId === edificio)
     .filter(p => !q || `${p.codigo} ${p.nombre} ${p.celular ?? ''}`.toLowerCase().includes(q))
+  const lista = base.filter(p => !estado || p.estado === estado)
   const sel = db.pedidos.find(p => p.id === abierto)
 
   return (
@@ -100,10 +114,13 @@ export function Pedidos() {
           <option value={0}>Todos los edificios</option>
           {db.edificios.map(x => <option key={x.id} value={x.id}>{x.nombre}</option>)}
         </select>
-        <select value={estado} onChange={e => setEstado(e.target.value as Estado | '')} aria-label="Estado">
-          <option value="">Todos los estados</option>
-          {Object.entries(NOMBRES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-        </select>
+      </div>
+      <div className="filtro-chips" role="group" aria-label="Estado">
+        <button type="button" aria-pressed={!estado} onClick={() => setEstado('')}>Todos <i>{base.length}</i></button>
+        {(Object.keys(NOMBRES) as Estado[]).map(e => {
+          const n = base.filter(p => p.estado === e).length
+          return n > 0 || estado === e ? <button type="button" key={e} aria-pressed={estado === e} onClick={() => setEstado(e)}>{NOMBRES[e]} <i>{n}</i></button> : null
+        })}
       </div>
       <ul className="filas">
         {lista.map(p => (
@@ -129,25 +146,35 @@ function Detalle({ p, onCerrar }: { p: Pedido; onCerrar: () => void }) {
   const aviso = useAviso()
   const { imprimirTickets, zona } = useImprimir()
   const [motivo, setMotivo] = useState('')
-  const sig = SIGUIENTE[p.estado]
+  const sig = p.origen === 'web' ? SIGUIENTE[p.estado] : undefined
   const tickets = ticketsDe(db, p)
+  const vigentes = tickets.filter(t => !t.anulado)
   const decir = (r: { ok: boolean; error?: string }, bien: string) => aviso(r.ok ? bien : r.error!, r.ok ? 'ok' : 'mal')
   return (
     <Hoja titulo={`${p.codigo} · ${p.nombre}`} onCerrar={onCerrar}>
       <p><Chip e={p.estado} /> {p.origen === 'vehiculo' ? 'Venta en vehículo' : `${lugarDe(db, p).texto} · ${hora12(lugarDe(db, p).punto.hora)}`}</p>
       {p.celular && <p><a className="enlace-tel" href={`tel:${p.celular}`}><Icono n="tel" t={16} /> {p.celular}</a></p>}
-      <div className="tickets">{tickets.map(t => <Ticket80 key={t.id} t={t} />)}</div>
+      <div className="tickets">
+        {tickets.map(t => (
+          <div key={t.id} className={t.anulado ? 'ticket-anulado' : ''}>
+            <Ticket80 t={t} />
+            {sig && !t.anulado && vigentes.length > 1 && (
+              <button className="btn enlace chico" onClick={() => decir(ejecutar(d => anularTicket(d, t.id, 'negocio', motivo || 'Sin motivo')), `Ticket ${t.numero} anulado y stock liberado.`)}>Anular solo el N.° {t.numero}</button>
+            )}
+          </div>
+        ))}
+      </div>
       {p.motivo && <p className="tenue">Motivo de anulación: {p.motivo}</p>}
       {p.estado !== 'anulado' && (
         <div className="acciones">
           {sig && <button className="btn pri" onClick={() => decir(ejecutar(d => avanzar(d, p.id, sig)), `${p.codigo}: ${NOMBRES[sig]}.`)}>{ACCION[p.estado]}</button>}
-          <button className="btn sec" onClick={() => imprimirTickets(tickets)}><Icono n="impresora" /> Imprimir</button>
+          <button className="btn sec" onClick={() => imprimirTickets(vigentes)}><Icono n="impresora" /> Imprimir</button>
         </div>
       )}
       {sig && (
         <form className="anular" onSubmit={e => { e.preventDefault(); decir(ejecutar(d => anular(d, p.id, 'negocio', motivo || 'Sin motivo')), 'Pedido anulado y stock liberado.') }}>
           <input value={motivo} onChange={e => setMotivo(e.target.value)} placeholder="Motivo de la anulación" aria-label="Motivo de la anulación" />
-          <button className="btn peligro">Anular</button>
+          <button className="btn peligro">Anular todo</button>
         </form>
       )}
       {zona}
@@ -157,20 +184,28 @@ function Detalle({ p, onCerrar }: { p: Pedido; onCerrar: () => void }) {
 
 export function Cocina() {
   const db = useDB()
+  const [parte, setParte] = useState(0)
+  const [todo, setTodo] = useState(false)
   const menu = menuDe(db, db.fecha)
   if (!menu) return <><h1>Cocina</h1><p className="vacio">Aún no hay menú publicado.</p></>
-  const platos = platosDeMenu(db, menu.id)
+  const total = (id: number) => platosDeParte(db, menu.id, id).reduce((s, x) => s + x.mp.vendidos, 0)
   return (
     <>
       <div className="titulo-fila"><h1>Cocina</h1><button className="btn sec no-imprimir" onClick={() => window.print()}><Icono n="impresora" /> Imprimir lista</button></div>
-      {([['entrada', 'Entradas'], ['fondo', 'Platos de fondo'], ['adicional', 'Adicionales']] as const).map(([rol, titulo]) => {
-        const lista = platos.filter(x => x.plato.rol === rol)
+      <div className="filtro-chips grandes no-imprimir" role="group" aria-label="Parte del menú">
+        <button type="button" aria-pressed={!parte} onClick={() => setParte(0)}>Todo</button>
+        {categorias(db).map(c => <button type="button" key={c.id} aria-pressed={parte === c.id} onClick={() => setParte(c.id)}>{c.nombre} <i>{total(c.id)}</i></button>)}
+      </div>
+      {categorias(db).filter(c => !parte || c.id === parte).map(c => {
+        const lista = platosDeParte(db, menu.id, c.id).filter(x => todo || x.mp.vendidos > 0).sort((a, b) => b.mp.vendidos - a.mp.vendidos)
+        if (!lista.length) return null
         return (
-          <section key={rol}>
-            <h2>{titulo} <small>{lista.reduce((s, x) => s + x.mp.vendidos, 0)} por preparar</small></h2>
+          <section key={c.id}>
+            <h2>{c.nombre} <small>{total(c.id)} por preparar</small></h2>
             <div className="cocina">
               {lista.map(({ mp, plato }) => (
                 <div key={mp.id} className={mp.vendidos ? '' : 'sin'}>
+                  <Foto plato={plato} className="mini" />
                   <b>{mp.vendidos}</b><span>{plato.nombre}</span><small>quedan {disponible(mp)}</small>
                 </div>
               ))}
@@ -178,107 +213,7 @@ export function Cocina() {
           </section>
         )
       })}
-    </>
-  )
-}
-
-export function Reparto() {
-  const db = useDB()
-  const aviso = useAviso()
-  const [confirmar, setConfirmar] = useState(0)
-  const pedidos = delDia(db).filter(p => p.origen === 'web' && p.estado !== 'anulado')
-  const hechos = pedidos.filter(p => p.estado === 'entregado').length
-  return (
-    <>
-      <div className="titulo-fila"><h1>Reparto</h1><button className="btn sec no-imprimir" onClick={() => window.print()}><Icono n="impresora" /> Imprimir hoja</button></div>
-      <div className="avance"><i style={{ width: `${pedidos.length ? (hechos / pedidos.length) * 100 : 0}%` }} /></div>
-      <p className="tenue">{hechos} de {pedidos.length} entregados</p>
-      {db.puntos.map(punto => (
-        <section key={punto.id}>
-          <h2>{punto.nombre} <small>{hora12(punto.hora)}</small></h2>
-          {db.edificios.filter(e => e.puntoId === punto.id).map(e => {
-            const lista = pedidos.filter(p => p.edificioId === e.id)
-            if (!lista.length) return null
-            return (
-              <div key={e.id} className="tarjeta edificio">
-                <h3>{e.nombre} <small>{lista.length} {lista.length === 1 ? 'pedido' : 'pedidos'} · {soles(lista.reduce((s, p) => s + p.total, 0))}</small></h3>
-                {lista.map(p => (
-                  <div key={p.id} className={`entrega ${p.estado}`}>
-                    <span className="f-codigo">{p.codigo}</span>
-                    <span className="f-quien"><b>{p.nombre}</b><small>{resumenPedido(db, p)}</small></span>
-                    <a className="ico" href={`tel:${p.celular}`} aria-label={`Llamar a ${p.nombre}`}><Icono n="tel" /></a>
-                    <b className="f-total">{soles(p.total)}</b>
-                    {p.estado === 'entregado' ? <span className="chip entregado"><Icono n="check" t={14} /> Entregado</span> : (
-                      <button className={`btn chico ${confirmar === p.id ? 'pri' : 'sec'}`} onClick={() => {
-                        if (confirmar !== p.id) return setConfirmar(p.id)
-                        const r = ejecutar(d => avanzar(d, p.id, 'entregado'))
-                        aviso(r.ok ? `${p.codigo} entregado.` : r.error, r.ok ? 'ok' : 'mal')
-                        setConfirmar(0)
-                      }}>{confirmar === p.id ? `Sí, cobré ${soles(p.total)}` : 'Entregar'}</button>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )
-          })}
-        </section>
-      ))}
-    </>
-  )
-}
-
-export function Venta() {
-  const db = useDB()
-  const aviso = useAviso()
-  const [punto, setPunto] = useState(db.puntos[0].id)
-  const [actual, setActual] = useState<Comida>({})
-  const [venta, setVenta] = useState<Comida[]>([])
-  const menu = menuDe(db, db.fecha)
-  if (!menu) return <><h1>Venta en vehículo</h1><p className="vacio">Aún no hay menú publicado.</p></>
-
-  const platos = platosDeMenu(db, menu.id)
-  const enVenta = (id: number) => [...venta, actual].filter(c => c.entrada === id || c.fondo === id || c.extra === id).length
-  const nombre = (c: Comida) => [c.entrada, c.fondo, c.extra].filter(Boolean).map(id => platos.find(x => x.mp.id === id)?.plato.nombre).join(' + ')
-  const todas = actual.entrada || actual.fondo ? [...venta, actual] : venta
-  const total = todas.reduce((s, c) => s + precioComida(db, menu.precio, c), 0)
-  const cobrar = () => {
-    const r = ejecutar(d => registrarPedido(d, { origen: 'vehiculo', comidas: todas, puntoId: punto, nombre: 'Venta en vehículo' }))
-    if (!r.ok) return aviso(r.error, 'mal')
-    aviso(`Venta ${r.valor.codigo} registrada: ${soles(total)}.`)
-    setVenta([])
-    setActual({})
-  }
-
-  return (
-    <>
-      <h1>Venta en vehículo</h1>
-      <p className="tenue">{db.momento === 'vehiculo' ? 'Toca los platos y cobra. El stock se descuenta al instante.' : `La venta en vehículo empieza ${cuando(db.fecha)} a las ${hora12(db.config.horaCierre)} y va hasta las ${hora12(db.config.vehiculoHasta)} Puedes probarla igual.`}</p>
-      <div className="edificios">
-        {db.puntos.map(p => <button key={p.id} aria-pressed={punto === p.id} onClick={() => setPunto(p.id)}>{p.nombre}</button>)}
-      </div>
-      {([['entrada', 'entrada', 'Entrada'], ['fondo', 'fondo', 'Fondo'], ['adicional', 'extra', 'Adicional']] as const).map(([rol, k, titulo]) => (
-        <section key={rol}>
-          <h2>{titulo}</h2>
-          <div className="teclas">
-            {platos.filter(x => x.plato.rol === rol).map(({ mp, plato }) => {
-              const quedan = disponible(mp) - enVenta(mp.id)
-              return (
-                <button key={mp.id} aria-pressed={actual[k] === mp.id} disabled={quedan <= 0 && actual[k] !== mp.id} onClick={() => setActual(a => ({ ...a, [k]: a[k] === mp.id ? undefined : mp.id }))}>
-                  <span>{plato.nombre}</span><small>quedan {Math.max(0, quedan)}</small>
-                </button>
-              )
-            })}
-          </div>
-        </section>
-      ))}
-      <div className="caja">
-        <div>
-          {venta.map((c, i) => <p key={i}>{nombre(c)} <button className="ico" aria-label="Quitar" onClick={() => setVenta(v => v.filter((_, k) => k !== i))}><Icono n="cerrar" t={14} /></button></p>)}
-          <p>{actual.entrada || actual.fondo ? <b>{nombre(actual)}</b> : !venta.length && <span className="tenue">Entrada + fondo = menú de {soles(menu.precio)}</span>}</p>
-        </div>
-        <button className="btn sec" disabled={!actual.entrada && !actual.fondo} onClick={() => { setVenta(v => [...v, actual]); setActual({}) }}><Icono n="mas" /> Otro</button>
-        <button className="btn pri grande" disabled={!todas.length} onClick={cobrar}>Cobrar {soles(total)}</button>
-      </div>
+      <label className="casilla-linea no-imprimir"><input type="checkbox" checked={todo} onChange={e => setTodo(e.target.checked)} /> Mostrar también los platos sin pedidos</label>
     </>
   )
 }
