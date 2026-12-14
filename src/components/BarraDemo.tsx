@@ -1,4 +1,5 @@
 // Controles que solo existen en la demo: paleta, momento del día y tipo de cliente.
+// Se muestran solo en el acceso del equipo: la web del cliente se ve tal como quedará.
 import { useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { ejecutar, esFrecuente, ponerToken, reiniciarDemo, TOKEN_FRECUENTE, useDB, useToken } from '../lib/store'
@@ -12,13 +13,13 @@ export function BarraDemo() {
   const ruta = useLocation().pathname
   const ir = useNavigate()
   const [abierta, setAbierta] = useState(false)
-  const intranet = ruta.startsWith('/intranet')
+  if (!ruta.startsWith('/equipo')) return null
   return (
     <aside className="demo" aria-label="Controles de la demo">
       <div className="demo-fila">
         <strong>DEMO</strong>
         <span className="demo-nota">Datos de ejemplo, guardados solo en este navegador</span>
-        <button onClick={() => ir(intranet ? '/' : '/intranet')}>{intranet ? 'Ver web del cliente' : 'Ver intranet'}</button>
+        <a href="#/" target="_blank" rel="noopener">Ver web del cliente</a>
         <button aria-expanded={abierta} onClick={() => setAbierta(!abierta)}>{abierta ? 'Ocultar opciones' : 'Opciones'}</button>
       </div>
       {abierta && (
@@ -41,7 +42,7 @@ export function BarraDemo() {
               <option value="f">Cliente frecuente (Ana)</option>
             </select>
           </label>
-          <button onClick={() => { reiniciarDemo(); ir(intranet ? '/intranet' : '/') }}>Reiniciar datos</button>
+          <button onClick={() => { reiniciarDemo(); ir('/equipo') }}>Reiniciar datos</button>
         </div>
       )}
     </aside>

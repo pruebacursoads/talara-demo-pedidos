@@ -52,7 +52,7 @@ export function Hoy() {
               <li key={i} className={x.hecho ? 'hecho' : i === siguiente ? 'actual' : ''}>
                 <span className="marca">{x.hecho ? <Icono n="check" t={14} /> : null}</span>
                 <span><b>{x.que}</b><small>{x.hora}</small></span>
-                {i === siguiente && <Link className="btn pri chico" to={`/intranet/${x.a}`}>Ir</Link>}
+                {i === siguiente && <Link className="btn pri chico" to={`/equipo/${x.a}`}>Ir</Link>}
               </li>
             ))}
           </ol>

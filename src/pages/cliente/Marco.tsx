@@ -30,6 +30,7 @@ export default function Marco({ children, volver, barra }: { children: ReactNode
             <Link to="/privacidad">Política de privacidad</Link>
             <Link to="/libro-de-reclamaciones"><Icono n="libro" t={16} /> Libro de Reclamaciones</Link>
           </nav>
+          <p><small>Versión de demostración: no registra pedidos reales.</small></p>
         </div>
       </footer>
       {barra && <div className="barra"><div className="ancho">{barra}</div></div>}

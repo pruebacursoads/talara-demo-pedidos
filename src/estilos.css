@@ -68,7 +68,8 @@ input[type='checkbox'] { width: 22px; height: 22px; min-height: 0; flex: none; a
 .demo { background: #101418; color: #e9edf1; font-size: 13px; }
 .demo-fila { max-width: 1280px; margin: 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 12px; }
 .demo-nota { flex: 1; min-width: 0; color: #aab4bf; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.demo button, .demo select { background: #1e252d; color: #fff; border: 1px solid #39434f; border-radius: 8px; min-height: 32px; padding: 0 10px; width: auto; font-size: 13px; }
+.demo a { display: inline-flex; align-items: center; text-decoration: none; }
+.demo button, .demo select, .demo a { background: #1e252d; color: #fff; border: 1px solid #39434f; border-radius: 8px; min-height: 32px; padding: 0 10px; width: auto; font-size: 13px; }
 .demo label { display: flex; align-items: center; gap: 6px; }
 .demo .opciones { border-top: 1px solid #29313a; }
 @media (max-width: 640px) { .demo-nota { visibility: hidden; } }

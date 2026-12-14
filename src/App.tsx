@@ -16,13 +16,13 @@ function Rutas() {
   return (
     <>
       <BarraDemo />
-      <Routes key={ruta.startsWith('/intranet') ? 'intranet' : 'web'}>
+      <Routes key={ruta.startsWith('/equipo') ? 'equipo' : 'web'}>
         <Route path="/" element={<Inicio carrito={carrito} setCarrito={setCarrito} />} />
         <Route path="/datos" element={<Datos carrito={carrito} setCarrito={setCarrito} />} />
         <Route path="/pedido/:codigo" element={<Pedido />} />
         <Route path="/privacidad" element={<Privacidad />} />
         <Route path="/libro-de-reclamaciones" element={<Reclamos />} />
-        <Route path="/intranet/*" element={<Intranet />} />
+        <Route path="/equipo/*" element={<Intranet />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </>

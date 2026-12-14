@@ -70,7 +70,7 @@ export function BotonWhatsApp({ config, mensaje, children, className = 'btn sec'
   const contenido = <><Icono n="chat" />{children}</>
   if (!numero) {
     return (
-      <button className={className} aria-label="Escribir por WhatsApp" onClick={() => aviso(`Aquí se abre el WhatsApp del negocio con el mensaje: "${mensaje}". Falta registrar el número en la intranet.`)}>
+      <button className={className} aria-label="Escribir por WhatsApp" onClick={() => aviso(`Aquí se abre el WhatsApp del negocio con el mensaje: "${mensaje}". Falta registrar el número del negocio.`)}>
         {contenido}
       </button>
     )

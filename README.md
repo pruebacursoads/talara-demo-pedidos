@@ -14,7 +14,7 @@ Versión 2 de la demo, con la marca del cliente. Incluye la **web pública** (pe
 - Menú gratis por fidelidad, vista de la notificación, botón de contacto por WhatsApp.
 - Política de privacidad y Libro de Reclamaciones (borradores por completar con los datos del negocio).
 
-**Intranet** (`#/intranet`, entra con un toque como administradora u operador)
+**Intranet** (dirección aparte, `/equipo`; la web del cliente no la enlaza. En la demo se entra con un toque como administradora u operador)
 - Hoy, Menú del día (publicar, stock, texto para el grupo), Pedidos, Cocina, Reparto, Venta en vehículo, Impresión de tickets de 80 mm, Clientes, Reportes, Reclamaciones y Configuración.
 - El operador solo ve lo necesario para atender.
 

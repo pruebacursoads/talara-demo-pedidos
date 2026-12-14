@@ -52,7 +52,7 @@ export default function Intranet() {
 
   const visibles = PAGINAS.filter(p => perfil === 'Administrador' || !p.admin)
   const enlace = (p: Pagina, corto = false) => (
-    <NavLink key={p.ruta} to={`/intranet${p.ruta ? `/${p.ruta}` : ''}`} end onClick={() => setMas(false)}>
+    <NavLink key={p.ruta} to={`/equipo${p.ruta ? `/${p.ruta}` : ''}`} end onClick={() => setMas(false)}>
       <Icono n={p.icono} /><span>{(corto && p.corto) || p.nombre}</span>
     </NavLink>
   )
@@ -71,7 +71,7 @@ export default function Intranet() {
         <main>
           <Routes key={ruta}>
             {visibles.map(p => <Route key={p.ruta} path={p.ruta || '/'} element={<p.el />} />)}
-            <Route path="*" element={<Navigate to="/intranet" replace />} />
+            <Route path="*" element={<Navigate to="/equipo" replace />} />
           </Routes>
         </main>
       </div>
