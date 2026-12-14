@@ -1,28 +1,45 @@
-const pad = (n: number) => String(n).padStart(2, '0')
-
-export const isoFecha = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-export const hoy = () => isoFecha(new Date())
-export const manana = () => {
-  const d = new Date()
-  d.setDate(d.getDate() + 1)
-  return isoFecha(d)
-}
-export const ahora = () => new Date().toISOString()
-
 const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado']
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
+const pad = (n: number) => String(n).padStart(2, '0')
 
-export const fechaLarga = (iso: string) => {
-  const [y, m, d] = iso.split('-').map(Number)
-  const dt = new Date(y, m - 1, d)
-  return `${DIAS[dt.getDay()]} ${d} de ${MESES[m - 1]}`
+export const iso = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+export const aFecha = (s: string) => {
+  const [y, m, d] = s.split('-').map(Number)
+  return new Date(y, m - 1, d)
 }
-export const fechaCorta = (iso: string) => {
-  const [, m, d] = iso.split('-')
-  return `${d}/${m}`
+/** Siguiente día de atención (lunes a viernes) después de la fecha dada. */
+export const siguienteHabil = (s: string) => {
+  const d = aFecha(s)
+  do d.setDate(d.getDate() + 1)
+  while (d.getDay() === 0 || d.getDay() === 6)
+  return iso(d)
 }
-export const horaDe = (isoDateTime: string) => {
-  const d = new Date(isoDateTime)
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}`
+export const diaHabilAnterior = (s: string) => {
+  const d = aFecha(s)
+  do d.setDate(d.getDate() - 1)
+  while (d.getDay() === 0 || d.getDay() === 6)
+  return iso(d)
+}
+export const hoy = () => iso(new Date())
+export const ahora = () => new Date().toISOString()
+export const diaSemana = (s: string) => DIAS[aFecha(s).getDay()]
+export const fechaLarga = (s: string) => {
+  const d = aFecha(s)
+  return `${DIAS[d.getDay()]} ${d.getDate()} de ${MESES[d.getMonth()]}`
+}
+export const fechaCorta = (s: string) => `${diaSemana(s).slice(0, 3)} ${s.slice(8)}/${s.slice(5, 7)}`
+/** "mañana" si es el día siguiente; si no, "el lunes". */
+export const cuando = (s: string) => {
+  const m = new Date()
+  m.setDate(m.getDate() + 1)
+  return s === iso(m) ? 'mañana' : `el ${diaSemana(s)}`
+}
+export const hora12 = (h: string) => {
+  const [a, b] = h.split(':').map(Number)
+  return `${a % 12 || 12}:${pad(b)} ${a < 12 ? 'a. m.' : 'p. m.'}`
+}
+export const horaDe = (isoLargo: string) => {
+  const d = new Date(isoLargo)
+  return hora12(`${d.getHours()}:${d.getMinutes()}`)
 }
 export const soles = (n: number) => `S/ ${n.toFixed(2)}`

@@ -1,0 +1,2 @@
+{ "name": "TALARA! · Pide tu menú", "short_name": "TALARA!", "start_url": "./", "display": "standalone", "background_color": "#FFF9EC", "theme_color": "#FFC425",
+  "icons": [ { "src": "icono-192.png", "sizes": "192x192", "type": "image/png" }, { "src": "icono-512.png", "sizes": "512x512", "type": "image/png" } ] }

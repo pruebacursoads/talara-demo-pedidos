@@ -1,80 +1,85 @@
-import { useEffect, useRef, useState } from 'react'
-import { NavLink, Navigate, Route, Routes } from 'react-router-dom'
-import { ejecutar, reiniciarDemo, useDB } from '../../lib/store'
-import { marcarImpreso } from '../../lib/reglas'
-import { Panel } from './Panel'
-import { Pedidos } from './Pedidos'
-import { Cocina } from './Cocina'
-import { MenuDelDia } from './MenuDelDia'
-import { Impresion } from './Impresion'
-import { Mensajes } from './Mensajes'
-import { Clientes } from './Clientes'
-import { Embudo } from './Embudo'
-import { Catalogos } from './Catalogos'
-import { agenteConectado } from './comun'
+import { useState } from 'react'
+import { Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom'
+import { Hoja, Icono, Logo, type IconoNombre } from '../../components/ui'
+import { useDB } from '../../lib/store'
+import { fechaLarga, hora12 } from '../../lib/fechas'
+import type { Perfil } from '../../lib/types'
+import { Cocina, Hoy, Pedidos, Reparto, Venta } from './Operacion'
+import MenuDia from './MenuDia'
+import { Clientes, Configuracion, Impresion, Reclamaciones, Reportes } from './Gestion'
 
-const LINKS: [string, string][] = [
-  ['panel', 'Panel'], ['pedidos', 'Pedidos'], ['cocina', 'Cocina'], ['menu', 'Menú del día'], ['impresion', 'Impresión'],
-  ['mensajes', 'WhatsApp y alertas'], ['clientes', 'Clientes'], ['embudo', 'Embudo'], ['catalogos', 'Catálogos'],
+type Pagina = { ruta: string; nombre: string; icono: IconoNombre; admin?: boolean; corto?: string; el: () => React.ReactNode }
+const PAGINAS: Pagina[] = [
+  { ruta: '', nombre: 'Hoy', icono: 'hoy', el: Hoy },
+  { ruta: 'menu', nombre: 'Menú del día', icono: 'menu', admin: true, el: MenuDia },
+  { ruta: 'pedidos', nombre: 'Pedidos', icono: 'lista', el: Pedidos },
+  { ruta: 'cocina', nombre: 'Cocina', icono: 'olla', el: Cocina },
+  { ruta: 'reparto', nombre: 'Reparto', icono: 'reparto', el: Reparto },
+  { ruta: 'venta', nombre: 'Venta en vehículo', corto: 'Venta', icono: 'venta', el: Venta },
+  { ruta: 'impresion', nombre: 'Impresión', icono: 'impresora', el: Impresion },
+  { ruta: 'clientes', nombre: 'Clientes', icono: 'personas', admin: true, el: Clientes },
+  { ruta: 'reportes', nombre: 'Reportes', icono: 'grafico', admin: true, el: Reportes },
+  { ruta: 'reclamos', nombre: 'Reclamaciones', icono: 'libro', admin: true, el: Reclamaciones },
+  { ruta: 'configuracion', nombre: 'Configuración', icono: 'ajustes', admin: true, el: Configuracion },
 ]
+const EN_BARRA = ['', 'pedidos', 'reparto', 'venta']
+const MOMENTOS = { abierto: 'Reservas abiertas', vehiculo: 'Venta en vehículo', previo: 'Menú sin publicar' }
+
+const leerPerfil = () => { try { return sessionStorage.getItem('talara-perfil') as Perfil | null } catch { return null } }
 
 export default function Intranet() {
   const db = useDB()
-  const [toasts, setToasts] = useState<{ id: number; txt: string }[]>([])
-  const vistos = useRef(new Set<number>(db.trabajos.filter(t => t.estado === 'impreso').map(t => t.id)))
+  const [perfil, setPerfil] = useState<Perfil | null>(leerPerfil)
+  const [mas, setMas] = useState(false)
+  const ruta = useLocation().pathname
 
-  // Agente de impresión simulado: imprime cada trabajo pendiente ~1 s después de llegar.
-  useEffect(() => {
-    if (!agenteConectado.get() || !db.parametros.impresionAutomatica) return
-    const pend = db.trabajos.filter(t => t.estado === 'pendiente' && !vistos.current.has(t.id))
-    if (!pend.length) return
-    pend.forEach(t => vistos.current.add(t.id))
-    const timer = setTimeout(() => {
-      pend.forEach(t => ejecutar(d => marcarImpreso(d, t.id)))
-      const nums = pend.map(t => db.tickets.find(x => x.id === t.ticketId)?.numero).join(', ')
-      const id = Date.now()
-      setToasts(x => [...x, { id, txt: `Impresora cocina: ${pend.length} ticket(s) impreso(s) · N.° ${nums}` }])
-      setTimeout(() => setToasts(x => x.filter(y => y.id !== id)), 5000)
-    }, 1000)
-    return () => clearTimeout(timer)
-  }, [db])
+  const entrar = (p: Perfil | null) => {
+    try { if (p) sessionStorage.setItem('talara-perfil', p); else sessionStorage.removeItem('talara-perfil') } catch { /* modo privado */ }
+    setPerfil(p)
+  }
 
-  const pendRevision = db.pedidos.filter(p => p.estadoRevision === 'pendiente' || p.estadoPago === 'pendiente').length
-  const nav = (cls: string) => LINKS.map(([to, label]) => (
-    <NavLink key={to} to={`/intranet/${to}`} className={({ isActive }) => (isActive ? 'active ' : '') + cls}>
-      <span>{label}</span>{to === 'pedidos' && pendRevision > 0 && <span className="badge">{pendRevision}</span>}
+  if (!perfil) {
+    return (
+      <main className="ingreso">
+        <div className="ingreso-marca"><Logo tipo="sello" alto={180} /></div>
+        <h1>Intranet</h1>
+        <p className="tenue">En la demo entras con un toque. En la versión final, cada persona tiene su usuario y clave.</p>
+        <button className="btn pri grande" onClick={() => entrar('Administrador')}>Entrar como administradora</button>
+        <button className="btn sec grande" onClick={() => entrar('Operador')}>Entrar como operador</button>
+      </main>
+    )
+  }
+
+  const visibles = PAGINAS.filter(p => perfil === 'Administrador' || !p.admin)
+  const enlace = (p: Pagina, corto = false) => (
+    <NavLink key={p.ruta} to={`/intranet${p.ruta ? `/${p.ruta}` : ''}`} end onClick={() => setMas(false)}>
+      <Icono n={p.icono} /><span>{(corto && p.corto) || p.nombre}</span>
     </NavLink>
-  ))
+  )
 
   return (
-    <div className="adm">
-      <aside className="adm-side">
-        <div className="logo">Talara<span>!</span><small>Intranet</small></div>
-        <nav className="adm-nav">{nav('')}</nav>
-        <div className="foot">
-          <span>Sesión: Administradora (demo)</span>
-          <a href="#/" style={{ color: '#fff' }}>Ver web del cliente</a>
-          <button className="btn sm" onClick={() => reiniciarDemo()}>Reiniciar datos de la demo</button>
-        </div>
-      </aside>
-      <div style={{ minWidth: 0 }}>
-        <nav className="mobile-nav">{nav('')}<a href="#/">Web</a></nav>
-        <main className="adm-main">
-          <Routes>
-            <Route index element={<Navigate to="/intranet/panel" replace />} />
-            <Route path="panel" element={<Panel db={db} />} />
-            <Route path="pedidos" element={<Pedidos db={db} />} />
-            <Route path="cocina" element={<Cocina db={db} />} />
-            <Route path="menu" element={<MenuDelDia db={db} />} />
-            <Route path="impresion" element={<Impresion db={db} />} />
-            <Route path="mensajes" element={<Mensajes db={db} />} />
-            <Route path="clientes" element={<Clientes db={db} />} />
-            <Route path="embudo" element={<Embudo db={db} />} />
-            <Route path="catalogos" element={<Catalogos db={db} />} />
+    <div className="intra">
+      <nav className="lateral" aria-label="Secciones">
+        <div className="lateral-logo"><Logo alto={40} /></div>
+        {visibles.map(p => enlace(p))}
+      </nav>
+      <div className="intra-cuerpo">
+        <header className="intra-cab">
+          <div><b>Atención: {fechaLarga(db.fecha)}</b><small><span className={`punto ${db.momento}`} /> {MOMENTOS[db.momento]} · cierre {hora12(db.config.horaCierre)}</small></div>
+          <button className="btn sec chico" aria-label={`Salir (${perfil})`} onClick={() => entrar(null)}><Icono n="salir" t={16} /> <span>{perfil}</span></button>
+        </header>
+        <main>
+          <Routes key={ruta}>
+            {visibles.map(p => <Route key={p.ruta} path={p.ruta || '/'} element={<p.el />} />)}
+            <Route path="*" element={<Navigate to="/intranet" replace />} />
           </Routes>
         </main>
       </div>
-      <div className="toast-wrap" aria-live="polite">{toasts.map(t => <div className="toast" key={t.id}>{t.txt}</div>)}</div>
+      <nav className="inferior" aria-label="Accesos rápidos">
+        {visibles.filter(p => EN_BARRA.includes(p.ruta)).map(p => enlace(p, true))}
+        <button onClick={() => setMas(true)}><Icono n="ajustes" /><span>Más</span></button>
+      </nav>
+      {mas && <Hoja titulo="Todas las secciones" onCerrar={() => setMas(false)}><div className="mas-lista">{visibles.map(p => enlace(p))}</div></Hoja>}
     </div>
   )
 }

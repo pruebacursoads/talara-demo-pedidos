@@ -1,77 +1,73 @@
-// Almacén de la demo: la "base de datos" vive en localStorage y se sincroniza entre pestañas
-// (web pública en una ventana, intranet en otra). Cada operación trabaja sobre una copia:
-// si la regla lanza un error, la copia se descarta y nada cambia (como un ROLLBACK).
+// La "base de datos" de la demo vive en el navegador y se sincroniza entre pestañas
+// (la web del cliente en una y la intranet en otra). Cada operación trabaja sobre una copia.
 import { useSyncExternalStore } from 'react'
 import type { DB } from './types'
 import { ErrorNegocio } from './types'
-import { crearBaseInicial, VERSION } from './seed'
-import { hoy } from './fechas'
+import { crearBaseInicial, TOKEN_FRECUENTE, VERSION } from './seed'
+import { hoy, siguienteHabil } from './fechas'
 
-const KEY = 'talara-demo-db'
-let db: DB = cargar()
+const KEY = 'talara-demo-v2'
 const subs = new Set<() => void>()
+const avisar = () => subs.forEach(f => f())
+
+const leer = (k: string) => { try { return localStorage.getItem(k) } catch { return null } }
+const escribir = (k: string, v: string) => { try { localStorage.setItem(k, v) } catch { /* modo privado */ } }
 
 function cargar(): DB {
   try {
-    const raw = localStorage.getItem(KEY)
-    if (raw) {
-      const d = JSON.parse(raw) as DB
-      // Si la base guardada es de otro día, se regenera con el menú de hoy.
-      if (d.version === VERSION && d.menus?.[0]?.fecha === hoy()) return d
-    }
-  } catch { /* sin almacenamiento: se usa una base nueva en memoria */ }
+    const d = JSON.parse(leer(KEY) ?? 'null') as DB | null
+    if (d && d.version === VERSION && d.fecha === siguienteHabil(hoy())) return d
+  } catch { /* datos dañados: se regeneran */ }
   const nueva = crearBaseInicial()
-  guardar(nueva)
+  escribir(KEY, JSON.stringify(nueva))
   return nueva
 }
-function guardar(d: DB) {
-  try { localStorage.setItem(KEY, JSON.stringify(d)) } catch { /* modo privado */ }
-}
-const avisar = () => subs.forEach(f => f())
+let db = cargar()
 
 window.addEventListener('storage', e => {
-  if (e.key === KEY && e.newValue) {
-    try { db = JSON.parse(e.newValue) as DB; avisar() } catch { /* ignorar */ }
-  }
+  if (e.key === KEY && e.newValue) { db = JSON.parse(e.newValue) as DB; avisar() }
+  if (e.key === 'talara-token') avisar()
 })
 
-export function useDB(): DB {
-  return useSyncExternalStore(cb => { subs.add(cb); return () => subs.delete(cb) }, () => db)
-}
+const suscribir = (cb: () => void) => { subs.add(cb); return () => { subs.delete(cb) } }
+export const useDB = () => useSyncExternalStore(suscribir, () => db)
 
-export type Resultado<T> = { ok: true; valor: T } | { ok: false; error: string; codigo: string }
-
+export type Resultado<T> = { ok: true; valor: T } | { ok: false; error: string }
 export function ejecutar<T>(op: (borrador: DB) => T): Resultado<T> {
   const borrador = structuredClone(db)
   try {
     const valor = op(borrador)
     db = borrador
-    guardar(db)
+    escribir(KEY, JSON.stringify(db))
     avisar()
     return { ok: true, valor }
   } catch (e) {
-    if (e instanceof ErrorNegocio) return { ok: false, error: e.message, codigo: e.codigo }
+    if (e instanceof ErrorNegocio) return { ok: false, error: e.message }
     console.error(e)
-    return { ok: false, error: 'Ocurrió un error inesperado.', codigo: 'ERROR' }
+    return { ok: false, error: 'Ocurrió un error inesperado.' }
   }
 }
 
 export function reiniciarDemo() {
   db = crearBaseInicial()
-  guardar(db)
+  escribir(KEY, JSON.stringify(db))
+  ponerToken(crypto.randomUUID())
+}
+
+// Identificador de este navegador: así la web reconoce al cliente sin pedirle contraseña.
+let memoria = ''
+export function tokenActual() {
+  const t = leer('talara-token') || memoria
+  if (t) return t
+  memoria = crypto.randomUUID()
+  escribir('talara-token', memoria)
+  return memoria
+}
+export function ponerToken(t: string) {
+  memoria = t
+  escribir('talara-token', t)
   avisar()
 }
-
-// "¿No eres tú?": desvincula este navegador del cliente (útil en equipos compartidos).
-export function olvidarDispositivo() {
-  try { localStorage.setItem('talara-dispositivo', crypto.randomUUID()) } catch { /* sin almacenamiento */ }
-  window.location.reload()
-}
-
-export function tokenDispositivo(): string {
-  try {
-    let t = localStorage.getItem('talara-dispositivo')
-    if (!t) { t = crypto.randomUUID(); localStorage.setItem('talara-dispositivo', t) }
-    return t
-  } catch { return 'sin-almacenamiento' }
-}
+export const useToken = () => useSyncExternalStore(suscribir, tokenActual)
+export const esFrecuente = (t: string) => t === TOKEN_FRECUENTE
+export { TOKEN_FRECUENTE }

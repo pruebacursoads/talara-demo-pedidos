@@ -1,5 +1,13 @@
+import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import './index.css'
-import App from './App.tsx'
+import App from './App'
+import './estilos.css'
+import { paletaInicial } from './lib/paleta'
 
-createRoot(document.getElementById('root')!).render(<App />)
+paletaInicial()
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <App />
+  </StrictMode>,
+)

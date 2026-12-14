@@ -1,0 +1,49 @@
+// Controles que solo existen en la demo: paleta, momento del día y tipo de cliente.
+import { useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { ejecutar, esFrecuente, ponerToken, reiniciarDemo, TOKEN_FRECUENTE, useDB, useToken } from '../lib/store'
+import type { Momento } from '../lib/types'
+import { PALETAS, ponerPaleta, usePaleta } from '../lib/paleta'
+
+export function BarraDemo() {
+  const db = useDB()
+  const token = useToken()
+  const paleta = usePaleta()
+  const ruta = useLocation().pathname
+  const ir = useNavigate()
+  const [abierta, setAbierta] = useState(false)
+  const intranet = ruta.startsWith('/intranet')
+  return (
+    <aside className="demo" aria-label="Controles de la demo">
+      <div className="demo-fila">
+        <strong>DEMO</strong>
+        <span className="demo-nota">Datos de ejemplo, guardados solo en este navegador</span>
+        <button onClick={() => ir(intranet ? '/' : '/intranet')}>{intranet ? 'Ver web del cliente' : 'Ver intranet'}</button>
+        <button aria-expanded={abierta} onClick={() => setAbierta(!abierta)}>{abierta ? 'Ocultar opciones' : 'Opciones'}</button>
+      </div>
+      {abierta && (
+        <div className="demo-fila opciones">
+          <label>Paleta
+            <select value={paleta} onChange={e => ponerPaleta(e.target.value)}>
+              {PALETAS.map(p => <option key={p.id} value={p.id}>{p.nombre}</option>)}
+            </select>
+          </label>
+          <label>Momento del día
+            <select value={db.momento} onChange={e => ejecutar(d => { d.momento = e.target.value as Momento })}>
+              <option value="abierto">Reservas abiertas</option>
+              <option value="vehiculo">Venta en el vehículo (11 a 2)</option>
+              <option value="previo">Antes de publicar el menú</option>
+            </select>
+          </label>
+          <label>Cliente
+            <select value={esFrecuente(token) ? 'f' : 'n'} onChange={e => ponerToken(e.target.value === 'f' ? TOKEN_FRECUENTE : crypto.randomUUID())}>
+              <option value="n">Este navegador</option>
+              <option value="f">Cliente frecuente (Ana)</option>
+            </select>
+          </label>
+          <button onClick={() => { reiniciarDemo(); ir(intranet ? '/intranet' : '/') }}>Reiniciar datos</button>
+        </div>
+      )}
+    </aside>
+  )
+}
