@@ -1,7 +1,11 @@
 // Las tres propuestas de color. Los valores viven en estilos.css; aquí solo se elige cuál se aplica.
 import { useSyncExternalStore } from 'react'
 
-export const PALETAS = [{ id: 'aji', nombre: 'Ají (recomendada)' }, { id: 'brasa', nombre: 'Brasa' }, { id: 'mar', nombre: 'Mar de Talara' }]
+export const PALETAS = [
+  { id: 'aji', nombre: 'Ají', detalle: 'Amarillo y negro. Nuestra recomendada.', muestra: ['#ffc425', '#17130f', '#fff9ec'] },
+  { id: 'brasa', nombre: 'Brasa', detalle: 'Rojo ladrillo y crema.', muestra: ['#a92e17', '#1f6b3a', '#fbf5ec'] },
+  { id: 'mar', nombre: 'Mar de Talara', detalle: 'Azul marino y naranja.', muestra: ['#0e2a47', '#b8431a', '#f7f2e8'] },
+]
 const subs = new Set<() => void>()
 const valida = (p: string | null) => (PALETAS.some(x => x.id === p) ? p! : 'aji')
 

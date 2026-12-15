@@ -83,7 +83,16 @@ input[type='checkbox'] { width: 22px; height: 22px; min-height: 0; flex: none; a
 .cab .ancho { display: flex; align-items: center; gap: 8px; min-height: 60px; }
 .cab-logo { display: inline-flex; color: inherit; }
 .relleno { flex: 1; }
-.chip-pedido { background: var(--papel); color: var(--tinta); border-radius: 999px; padding: 6px 14px; font-weight: 700; font-size: 14px; text-decoration: none; }
+.chip-pedido { background: var(--papel); color: var(--tinta); border-radius: 999px; padding: 6px 14px; font-weight: 700; font-size: 14px; text-decoration: none; white-space: nowrap; }
+/* En celulares angostos, si la cabecera ya lleva "volver" o "Mi pedido", el botón de colores queda solo con el ícono. */
+@media (max-width: 419px) {
+  .cab .ancho:has(> .chip-pedido) .btn-colores, .cab .ancho:has(> [aria-label='Volver']) .btn-colores { width: 36px; padding: 0; justify-content: center; }
+  .cab .ancho:has(> .chip-pedido) .btn-colores span, .cab .ancho:has(> [aria-label='Volver']) .btn-colores span { display: none; }
+}
+@media (max-width: 359px) {
+  .cab .ancho { gap: 4px; }
+  .cab .chip-pedido { padding-inline: 10px; font-size: 13px; }
+}
 
 .portada { background: var(--marca); color: var(--sobre-marca); margin: -16px calc(50% - 50vw) 18px; padding: 0 calc(50vw - 50%) 22px; display: flex; flex-direction: column; gap: 14px; }
 .portada h1 { font-size: clamp(34px, 7vw, 52px); margin: 0 0 8px; }
@@ -132,6 +141,10 @@ input[type='checkbox'] { width: 22px; height: 22px; min-height: 0; flex: none; a
 .desplegable.chico small { font-size: 11px; }
 .desplegable.chico em { font-size: 12px; }
 .desplegable.presa { margin: 0 10px; width: auto; flex: 1; min-width: 0; }
+.btn-colores { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1.5px solid currentColor; background: transparent; color: inherit; font-weight: 700; font-size: 13px; white-space: nowrap; }
+.opcion > .muestra { flex: none; display: flex; }
+.opcion .muestra i { width: 24px; height: 24px; padding: 0; border-radius: 50%; border: 2px solid var(--papel); box-shadow: 0 0 0 1px var(--linea); margin-left: -8px; }
+.opcion .muestra i:first-child { margin-left: 0; }
 .opcion { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 54px; padding: 10px 14px; margin-bottom: 8px; text-align: left; color: var(--tinta); background: var(--papel); border: 1.5px solid var(--linea); border-radius: 14px; }
 .opcion > span { flex: 1; min-width: 0; line-height: 1.3; }
 .opcion b { font-size: 15.5px; }

@@ -35,7 +35,7 @@ export function BarraDemo() {
         <div className="demo-fila demo-mas">
           <label>Paleta
             <select value={paleta} onChange={e => ponerPaleta(e.target.value)}>
-              {PALETAS.map(p => <option key={p.id} value={p.id}>{p.nombre}</option>)}
+              {PALETAS.map(p => <option key={p.id} value={p.id}>{p.nombre}{p.id === 'aji' ? ' (recomendada)' : ''}</option>)}
             </select>
           </label>
           <label>Momento del día

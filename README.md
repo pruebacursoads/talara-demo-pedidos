@@ -40,6 +40,8 @@ Es una solución para la demo: toda la base es un solo documento con número de 
 - Hoy, Pedidos, Cocina, Venta en vehículo, Impresión de tickets de 80 mm, Clientes, Reportes, Reclamaciones y Configuración.
 - El operador solo ve lo necesario para atender.
 
+**Botón «Colores»** (cabecera de la web del cliente): muestra la web con las tres propuestas de color para decidir con cuál quedarse. Cada quien lo ve en su equipo. También se puede compartir un enlace ya pintado: `?paleta=aji`, `?paleta=brasa` o `?paleta=mar` antes del `#`. Es un control de la demo: se quita en la versión final.
+
 **Controles de la demo** (barra superior de la intranet): paleta de colores, momento del día (automático o simulado), cliente frecuente y reinicio de datos.
 
 ## Lo que pasa solo
