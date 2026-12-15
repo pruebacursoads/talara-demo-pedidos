@@ -268,6 +268,8 @@ main > .edificios { margin-bottom: 18px; }
 /* ===== Intranet ===== */
 .ingreso { max-width: 380px; margin: 0 auto; padding: 32px 20px; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
 .ingreso-marca { background: var(--marca); color: var(--sobre-marca); border-radius: 50%; padding: 6px; display: flex; margin-bottom: 8px; }
+.ingreso form { display: flex; flex-direction: column; gap: 10px; width: 100%; }
+.ingreso .campo { text-align: left; }
 .intra { display: grid; grid-template-columns: minmax(0, 1fr); background: #f6f5f2; min-height: 100dvh; }
 .lateral { display: none; }
 .intra-cuerpo { min-width: 0; padding-bottom: 84px; }

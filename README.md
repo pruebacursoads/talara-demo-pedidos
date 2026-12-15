@@ -4,7 +4,19 @@
 
 Demo con la marca del cliente. Incluye la **web pública** (pedir el menú del día) y la **intranet** (administrar y atender). Es la base visual y funcional del sistema real.
 
-> **Es una demo.** Los datos son ficticios y viven en el navegador de quien la abre (localStorage): se conservan hasta que pasa el día de entrega y no se comparten entre equipos. No hay servidor ni base de datos real: esa es la siguiente fase, sobre `db_talara` v2.2.
+> **Es una demo.** Los datos de partida son ficticios. Sin base conectada, viven en el navegador de quien la abre (localStorage) y no se comparten. Con Neon conectado (ver abajo) todos los equipos ven lo mismo. En ambos casos se conservan hasta que pasa el día de entrega. El sistema real irá sobre `db_talara` (MySQL).
+
+## Compartir los datos entre equipos (Neon)
+
+En Vercel, dentro del proyecto:
+
+1. **Storage** → crear una base **Neon** (plan gratuito) y conectarla al proyecto. Vercel guarda sola la variable `DATABASE_URL`.
+2. **Settings → Environment Variables** → crear `CLAVE_EQUIPO` con una clave propia (8 caracteres o más). Es la que pide la intranet.
+3. **Deployments** → volver a desplegar el último.
+
+La tabla `talara_demo` se crea sola. Quien no tiene la clave recibe solo el menú y sus propios pedidos. Si falta cualquiera de las dos variables, la demo funciona como antes, cada navegador por su lado. Para dejar de compartir basta con quitar una.
+
+Es una solución para la demo: toda la base es un solo documento con número de revisión, sin usuarios ni claves por persona.
 
 ## Qué se puede probar
 
@@ -57,7 +69,9 @@ No se usa la API de WhatsApp, bots ni SMS. Los avisos del sistema real son notif
 src/lib/types.ts      Modelo de datos
 src/lib/reglas.ts     Reglas del negocio
 src/lib/seed.ts       Datos de ejemplo
-src/lib/store.ts      "Base de datos" en el navegador
+src/lib/store.ts      "Base de datos": en el navegador o compartida
+src/lib/publicas.ts   Lo que puede hacer y ver quien no es del equipo
+api/                  Función de Vercel que guarda la demo en Neon
 src/lib/pdf.ts        Constancia en PDF, sin librerías
 src/lib/paleta.ts     Las tres paletas (Ají, Brasa, Mar de Talara)
 src/components/       Piezas compartidas (foto, carrusel, ticket)

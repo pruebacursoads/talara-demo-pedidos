@@ -2,7 +2,7 @@
 // Se muestran solo en el acceso del equipo: la web del cliente se ve tal como quedará.
 import { useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { ejecutar, esFrecuente, ponerToken, reiniciarDemo, TOKEN_FRECUENTE, useDB, useToken } from '../lib/store'
+import { ejecutar, esFrecuente, ponerToken, reiniciarDemo, TOKEN_FRECUENTE, useDB, useEquipo, useModo, useToken } from '../lib/store'
 import type { Momento } from '../lib/types'
 import { cambiarMomento } from '../lib/reglas'
 import { PALETAS, ponerPaleta, usePaleta } from '../lib/paleta'
@@ -14,12 +14,20 @@ export function BarraDemo() {
   const ruta = useLocation().pathname
   const ir = useNavigate()
   const [abierta, setAbierta] = useState(false)
-  if (!ruta.startsWith('/equipo')) return null
+  const compartido = useModo() === 'compartido'
+  const equipo = useEquipo()
+  // En la demo compartida los controles cambian lo que ven todos: solo con la clave del equipo.
+  if (!ruta.startsWith('/equipo') || (compartido && !equipo)) return null
+  const reiniciar = () => {
+    if (compartido && !window.confirm('Se borran los pedidos y cambios de todos los equipos. ¿Seguimos?')) return
+    reiniciarDemo()
+    ir('/equipo')
+  }
   return (
     <aside className="demo" aria-label="Controles de la demo">
       <div className="demo-fila">
         <strong>DEMO</strong>
-        <span className="demo-nota">Datos de ejemplo, guardados solo en este navegador</span>
+        <span className="demo-nota">{compartido ? 'Datos de prueba, compartidos entre todos los equipos' : 'Datos de ejemplo, guardados solo en este navegador'}</span>
         <a href="#/" target="_blank" rel="noopener">Ver web del cliente</a>
         <button aria-expanded={abierta} onClick={() => setAbierta(!abierta)}>{abierta ? 'Ocultar opciones' : 'Opciones'}</button>
       </div>
@@ -43,7 +51,7 @@ export function BarraDemo() {
               <option value="f">Cliente frecuente (Ana)</option>
             </select>
           </label>
-          <button onClick={() => { reiniciarDemo(); ir('/equipo') }}>Reiniciar datos</button>
+          <button onClick={reiniciar}>Reiniciar datos</button>
         </div>
       )}
     </aside>

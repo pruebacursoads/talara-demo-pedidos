@@ -1,8 +1,8 @@
 // Datos de partida: platos, precios, puntos y edificios de 02_datos_prueba.sql. Personas y pedidos ficticios.
 // Los postres, algunos platos y las formas de pedir con postre son ejemplos para mostrar lo configurable.
-import type { DB, Plato } from './types'
-import { diaHabilAnterior, hoy, siguienteHabil } from './fechas'
-import { anular, registrarPedido, type Comida } from './reglas'
+import type { DB, Plato } from './types.js'
+import { diaHabilAnterior, hoy, siguienteHabil } from './fechas.js'
+import { anular, registrarPedido, type Comida } from './reglas.js'
 
 export const VERSION = 13
 /** Navegador ficticio de la clienta frecuente (para mostrar fidelidad en la demo). */

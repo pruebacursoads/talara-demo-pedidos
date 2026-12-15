@@ -4,20 +4,28 @@ import Marco from './Marco'
 import Carrusel from '../../components/Carrusel'
 import Foto from '../../components/Foto'
 import { Icono, useAviso } from '../../components/ui'
-import { ejecutar, useDB, useToken } from '../../lib/store'
+import { accion, useDB, useToken } from '../../lib/store'
 import {
-  categoriaDe, categorias, clienteDelDispositivo, completa, disponible, etapaVisita, fichaDe, formulasDelMenu, idsComida, menuDe,
-  nombresComida, platosDeMenu, platosDeParte, precioComida, textoForma, tituloMenu, visita, type Comida,
+  categoriaDe, categorias, clienteDelDispositivo, completa, disponible, fichaDe, formulasDelMenu, idsComida, menuDe,
+  nombresComida, platosDeMenu, platosDeParte, precioComida, textoForma, tituloMenu, type Comida,
 } from '../../lib/reglas'
 import { cuando, hora12, soles } from '../../lib/fechas'
-import type { Formula, MenuPlato, Plato } from '../../lib/types'
+import type { Etapa, Formula, MenuPlato, Plato } from '../../lib/types'
 
 type Carrito = { carrito: Comida[]; setCarrito: Dispatch<SetStateAction<Comida[]>> }
 type Item = { mp: MenuPlato; plato: Plato }
 
 /** Una visita por pestaña: alimenta el embudo "entraron y no pidieron". */
+const ETAPAS: Etapa[] = ['vio_menu', 'armo_pedido', 'inicio_datos', 'confirmo']
 let visitaId = 0
-export const idVisita = () => visitaId
+let avanzada = 0
+let registrando = false
+export function marcarEtapa(etapa: Etapa) {
+  const n = ETAPAS.indexOf(etapa)
+  if (!visitaId || n <= avanzada) return
+  avanzada = n
+  void accion('etapaVisita', visitaId, etapa)
+}
 
 /** Las presas de un mismo plato van en una sola tarjeta. */
 const agrupar = (items: Item[]) => [...items.reduce((m, x) => {
@@ -38,7 +46,10 @@ export default function Inicio({ carrito, setCarrito }: Carrito) {
   const cliente = clienteDelDispositivo(db, token)
 
   useEffect(() => {
-    if (!visitaId) { const r = ejecutar(visita); if (r.ok) visitaId = r.valor }
+    if (!visitaId && !registrando) {
+      registrando = true
+      void accion('visita').then(r => { if (r.ok) visitaId = r.valor; registrando = false })
+    }
     const t = setInterval(() => setTic(n => n + 1), 30000)
     return () => clearInterval(t)
   }, [])
@@ -64,7 +75,7 @@ export default function Inicio({ carrito, setCarrito }: Carrito) {
   const totalCarrito = carrito.reduce((s, c) => s + precioComida(db, c), 0)
 
   const bajarA = (id: string) => requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
-  const marcarVisita = () => { if (visitaId) ejecutar(d => etapaVisita(d, visitaId, 'armo_pedido')) }
+  const marcarVisita = () => marcarEtapa('armo_pedido')
 
   const cambiarFormula = (f: Formula) => {
     // Lo ya elegido se conserva si la nueva forma también lo incluye.

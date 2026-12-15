@@ -1,11 +1,11 @@
-import { useState, type Dispatch, type FormEvent, type SetStateAction } from 'react'
+import { useEffect, useState, type Dispatch, type FormEvent, type SetStateAction } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import Marco from './Marco'
 import { TextoPrivacidad } from './Legal'
 import { Hoja, Icono } from '../../components/ui'
-import { idVisita, Lineas } from './Inicio'
-import { ejecutar, useDB, useToken } from '../../lib/store'
-import { clienteDelDispositivo, etapaVisita, menuDe, precioComida, premioDe, premioUsado, registrarPedido, tituloMenu, valorPremio, type Comida } from '../../lib/reglas'
+import { Lineas, marcarEtapa } from './Inicio'
+import { accion, fijarCelular, useDB, useModo, useToken } from '../../lib/store'
+import { clienteDelDispositivo, menuDe, precioComida, premioDe, premioUsado, tituloMenu, valorPremio, type Comida } from '../../lib/reglas'
 import { fechaCorta, fechaLarga, hora12, soles } from '../../lib/fechas'
 
 export default function Datos({ carrito, setCarrito }: { carrito: Comida[]; setCarrito: Dispatch<SetStateAction<Comida[]>> }) {
@@ -23,7 +23,11 @@ export default function Datos({ carrito, setCarrito }: { carrito: Comida[]; setC
   const [error, setError] = useState('')
   const [listo, setListo] = useState('')
   const [leer, setLeer] = useState(false)
+  const [enviando, setEnviando] = useState(false)
+  const compartido = useModo() === 'compartido'
   const menu = menuDe(db, db.fecha)
+  // En la demo compartida el servidor solo cuenta los premios del celular que se está escribiendo.
+  useEffect(() => { fijarCelular(celular.length === 9 ? celular : '') }, [celular])
 
   if (listo) return <Navigate to={`/pedido/${listo}`} replace state={{ nuevo: true }} />
   if (!menu || !carrito.length) return <Navigate to="/" replace />
@@ -40,18 +44,21 @@ export default function Datos({ carrito, setCarrito }: { carrito: Comida[]; setC
   const usaPremio = premio && saldo > 0 && gratis > 0 && celular === cliente?.celular
   const total = carrito.reduce((s, c) => s + precioComida(db, c), 0) - descuentoRegalo - (usaPremio ? gratis : 0)
   const edificio = db.edificios.find(e => e.id === edificioId)
-  const empezo = () => { if (idVisita()) ejecutar(d => etapaVisita(d, idVisita(), 'inicio_datos')) }
+  const empezo = () => marcarEtapa('inicio_datos')
 
-  const confirmar = (e: FormEvent) => {
+  const confirmar = async (e: FormEvent) => {
     e.preventDefault()
     if (!edificio) return setError('Elige tu edificio.')
     if (!acepta) return setError('Para reservar necesitamos que aceptes la política de privacidad.')
-    const r = ejecutar(d => registrarPedido(d, {
+    if (enviando) return
+    setEnviando(true)
+    const r = await accion('registrarPedido', {
       origen: 'web', comidas: carrito, edificioId, puntoId: edificio.puntoId, nombre, celular,
       observaciones: obs, dispositivo: token, usarPremio: usaPremio, aceptaMarketing: promos,
-    }))
+    })
+    setEnviando(false)
     if (!r.ok) return setError(r.error)
-    if (idVisita()) ejecutar(d => etapaVisita(d, idVisita(), 'confirmo'))
+    marcarEtapa('confirmo')
     setListo(r.valor.codigo)
     setCarrito([])
     ir(`/pedido/${r.valor.codigo}`, { replace: true, state: { nuevo: true } })
@@ -110,8 +117,9 @@ export default function Datos({ carrito, setCarrito }: { carrito: Comida[]; setC
         <label className="casilla-linea"><input type="checkbox" checked={promos} onChange={e => setPromos(e.target.checked)} />
           <span>Quiero enterarme de promociones <span className="tenue">(opcional)</span></span>
         </label>
+        {compartido && <p className="nota">Es una demostración: el equipo de TALARA verá estos datos. Puedes usar un celular inventado.</p>}
         {error && <p className="error" role="alert">{error}</p>}
-        <button className="btn pri grande" type="submit">Confirmar pedido · {soles(total)}</button>
+        <button className="btn pri grande" type="submit" disabled={enviando}>{enviando ? 'Enviando…' : `Confirmar pedido · ${soles(total)}`}</button>
       </form>
       {leer && <Hoja titulo="Política de privacidad" onCerrar={() => setLeer(false)}><TextoPrivacidad /></Hoja>}
     </Marco>

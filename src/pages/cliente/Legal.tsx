@@ -1,7 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import Marco from './Marco'
-import { ejecutar, useDB } from '../../lib/store'
-import { registrarReclamo } from '../../lib/reglas'
+import { accion, useDB } from '../../lib/store'
 import { hora12 } from '../../lib/fechas'
 
 export function Privacidad() {
@@ -40,9 +39,9 @@ export function Reclamos() {
   const [error, setError] = useState('')
   const [codigo, setCodigo] = useState('')
   const campo = (k: keyof typeof VACIO) => ({ value: f[k], onChange: (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value }) })
-  const enviar = (e: FormEvent) => {
+  const enviar = async (e: FormEvent) => {
     e.preventDefault()
-    const r = ejecutar(d => registrarReclamo(d, f))
+    const r = await accion('registrarReclamo', f)
     if (r.ok) { setCodigo(r.valor); setError('') } else setError(r.error)
   }
   return (

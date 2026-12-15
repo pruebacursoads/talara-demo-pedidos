@@ -2,8 +2,8 @@ import { useState } from 'react'
 import { Link, Navigate, useLocation, useParams } from 'react-router-dom'
 import Marco from './Marco'
 import { BotonWhatsApp, Hoja, Icono, Logo, useAviso } from '../../components/ui'
-import { ejecutar, useDB, useToken } from '../../lib/store'
-import { anular, anularTicket, clienteDelDispositivo, lugarDe, ORDEN, textoLineas } from '../../lib/reglas'
+import { accion, useDB, useModo, useToken } from '../../lib/store'
+import { clienteDelDispositivo, lugarDe, ORDEN, textoLineas } from '../../lib/reglas'
 import { cuando, fechaLarga, hora12, horaDe, soles } from '../../lib/fechas'
 import { descargarConstancia } from '../../lib/pdf'
 import type { Estado } from '../../lib/types'
@@ -21,6 +21,9 @@ export default function Pedido() {
   const [vistaAviso, setVistaAviso] = useState(false)
   const p = db.pedidos.find(x => x.codigo === codigo)
   const cliente = clienteDelDispositivo(db, token)
+  const buscando = useModo() === 'buscando'
+  // Al recargar, el pedido puede estar todavía en camino desde el servidor.
+  if (!p && buscando) return <Marco><p className="vacio">Cargando tu pedido…</p></Marco>
   // Solo quien hizo el pedido (este navegador o su cliente vinculado) puede ver el detalle.
   if (!p || (p.dispositivo !== token && (!cliente || p.clienteId !== cliente.id))) return <Navigate to="/" replace />
 
@@ -105,8 +108,8 @@ export default function Pedido() {
       {anulando !== null && (
         <Hoja titulo={anulando ? '¿Quitar esta comida?' : '¿Anular tu pedido?'} onCerrar={() => setAnulando(null)}>
           <p>Se libera tu reserva y no se te cobra {anulando ? 'ese ticket' : 'nada'}.</p>
-          <button className="btn peligro" onClick={() => {
-            const r = ejecutar(d => (anulando ? anularTicket(d, anulando, 'cliente', 'Anulado desde la web') : anular(d, p.id, 'cliente', 'Anulado desde la web')))
+          <button className="btn peligro" onClick={async () => {
+            const r = await (anulando ? accion('anularTicket', anulando) : accion('anular', p.id))
             aviso(r.ok ? (anulando ? 'Comida quitada.' : 'Pedido anulado.') : r.error, r.ok ? 'ok' : 'mal')
             setAnulando(null)
           }}>Sí, {anulando ? 'quitar' : 'anular'}</button>

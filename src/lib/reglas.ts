@@ -1,8 +1,8 @@
 // Reglas del negocio. Cada función recibe un BORRADOR de la base; si lanza ErrorNegocio,
 // el almacén descarta el borrador completo (equivale a un ROLLBACK).
-import type { Categoria, DB, Estado, Etapa, Formula, Linea, MenuPlato, Momento, Pedido, Premio, Reclamo, Ticket } from './types'
-import { ErrorNegocio } from './types'
-import { ahora, diaSemana, esHabil, fechaCorta, hoy, manana, siguienteHabil, soles } from './fechas'
+import type { Categoria, DB, Estado, Etapa, Formula, Linea, MenuPlato, Momento, Pedido, Premio, Reclamo, Ticket } from './types.js'
+import { ErrorNegocio } from './types.js'
+import { ahora, diaSemana, esHabil, fechaCorta, hoy, manana, siguienteHabil, soles } from './fechas.js'
 
 const nextId = (db: DB, tabla: string) => (db.seq[tabla] = (db.seq[tabla] ?? 0) + 1)
 const falla = (mensaje: string): never => { throw new ErrorNegocio(mensaje) }

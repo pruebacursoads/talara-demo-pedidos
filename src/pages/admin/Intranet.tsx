@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useState, type FormEvent } from 'react'
 import { Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { Hoja, Icono, Logo, type IconoNombre } from '../../components/ui'
-import { useDB } from '../../lib/store'
+import { entrarEquipo, faltaEnServidor, salirEquipo, useDB, useEquipo, useModo } from '../../lib/store'
 import { fechaLarga, hora12 } from '../../lib/fechas'
 import type { Perfil } from '../../lib/types'
 import { Cocina, Hoy, Pedidos } from './Operacion'
@@ -39,6 +39,12 @@ export default function Intranet() {
   const db = useDB()
   const [perfil, setPerfil] = useState<Perfil | null>(leerPerfil)
   const [mas, setMas] = useState(false)
+  const [clave, setClave] = useState('')
+  const [error, setError] = useState('')
+  const modo = useModo()
+  const equipo = useEquipo()
+  // Con datos compartidos hay nombres y celulares de verdad: se entra con la clave del equipo.
+  const pideClave = modo === 'compartido' && !equipo
   const ruta = useLocation().pathname
 
   const entrar = (p: Perfil | null) => {
@@ -46,14 +52,36 @@ export default function Intranet() {
     setPerfil(p)
   }
 
-  if (!perfil) {
+  const ingresar = async (p: Perfil) => {
+    if (pideClave) {
+      if (!clave.trim()) return setError('Escribe la clave del equipo.')
+      const fallo = await entrarEquipo(clave.trim())
+      if (fallo) return setError(fallo)
+      setClave('')
+      setError('')
+    }
+    entrar(p)
+  }
+  const salir = () => { salirEquipo(); entrar(null) }
+
+  if (!perfil || pideClave || modo === 'buscando') {
     return (
       <main className="ingreso">
         <div className="ingreso-marca"><Logo tipo="sello" alto={180} /></div>
         <h1>Intranet</h1>
-        <p className="tenue">En la demo entras con un toque. En la versión final, cada persona tiene su usuario y clave.</p>
-        <button className="btn pri grande" onClick={() => entrar('Administrador')}>Entrar como administradora</button>
-        <button className="btn sec grande" onClick={() => entrar('Operador')}>Entrar como operador</button>
+        {modo === 'buscando' ? <p className="tenue" role="status">Conectando…</p> : (
+          <form onSubmit={(e: FormEvent) => { e.preventDefault(); void ingresar('Administrador') }}>
+            {pideClave ? (
+              <label className="campo">Clave del equipo
+                <input type="password" value={clave} onChange={e => setClave(e.target.value)} autoComplete="current-password" />
+              </label>
+            ) : <p className="tenue">En la demo entras con un toque. En la versión final, cada persona tiene su usuario y clave.</p>}
+            {error && <p className="error" role="alert">{error}</p>}
+            {faltaEnServidor() === 'CLAVE_EQUIPO' && <p className="nota">Para compartir los datos falta crear la variable CLAVE_EQUIPO en Vercel.</p>}
+            <button type="submit" className="btn pri grande">Entrar como administradora</button>
+            <button type="button" className="btn sec grande" onClick={() => void ingresar('Operador')}>Entrar como operador</button>
+          </form>
+        )}
       </main>
     )
   }
@@ -74,7 +102,7 @@ export default function Intranet() {
       <div className="intra-cuerpo">
         <header className="intra-cab">
           <div><b>Atención: {fechaLarga(db.fecha)}</b><small><span className={`punto ${db.momento}`} /> {MOMENTOS[db.momento]} · cierre {hora12(db.config.horaCierre)}</small></div>
-          <button className="btn sec chico" aria-label={`Salir (${perfil})`} onClick={() => entrar(null)}><Icono n="salir" t={16} /> <span>{perfil}</span></button>
+          <button className="btn sec chico" aria-label={`Salir (${perfil})`} onClick={salir}><Icono n="salir" t={16} /> <span>{perfil}</span></button>
         </header>
         <main>
           <Routes key={ruta}>

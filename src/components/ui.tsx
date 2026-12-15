@@ -54,6 +54,11 @@ export function Avisos({ children }: { children: ReactNode }) {
   const [aviso, setAviso] = useState<{ texto: string; tipo: 'ok' | 'mal'; k: number } | null>(null)
   const mostrar = useCallback((texto: string, tipo: 'ok' | 'mal' = 'ok') => setAviso({ texto, tipo, k: Date.now() }), [])
   useEffect(() => {
+    const solo = (e: Event) => mostrar((e as CustomEvent<string>).detail, 'mal')
+    window.addEventListener('talara-aviso', solo)
+    return () => window.removeEventListener('talara-aviso', solo)
+  }, [mostrar])
+  useEffect(() => {
     if (!aviso) return
     const t = setTimeout(() => setAviso(null), 4200)
     return () => clearTimeout(t)
