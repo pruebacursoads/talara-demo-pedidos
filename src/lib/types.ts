@@ -1,8 +1,8 @@
 // Modelo de la demo. Los nombres siguen a la base db_talara v2.2 (tipos de plato, menú del día, pedidos, tickets, edificios).
 
 export type Estado = 'reservado' | 'en_preparacion' | 'en_camino' | 'en_puerta' | 'entregado' | 'anulado'
-/** Momento del día que se está mostrando en la demo. */
-export type Momento = 'abierto' | 'vehiculo' | 'previo'
+/** Momento del día: reservas, venta en el vehículo, sin menú todavía o venta terminada. */
+export type Momento = 'abierto' | 'vehiculo' | 'previo' | 'cerrado'
 export type Etapa = 'vio_menu' | 'armo_pedido' | 'inicio_datos' | 'confirmo'
 export type Perfil = 'Administrador' | 'Operador'
 
@@ -21,7 +21,7 @@ export interface Formula {
 export interface Punto { id: number; nombre: string; hora: string }
 export interface Edificio { id: number; puntoId: number; nombre: string; activo: boolean; lat?: number; lng?: number }
 export interface Menu { id: number; fecha: string }
-export interface MenuPlato { id: number; menuId: number; platoId: number; stock: number; vendidos: number }
+export interface MenuPlato { id: number; menuId: number; platoId: number; stock: number; vendidos: number; inicial?: number }
 export interface Cliente { id: number; nombre: string; celular: string; edificioId?: number; aceptaMarketing: boolean; avisos: boolean }
 export interface Linea { mpId: number; nombre: string; cantidad: number; agregado?: boolean }
 export interface Ticket {
@@ -50,12 +50,17 @@ export interface Config {
   horaPublica: string; horaCierre: string; vehiculoHasta: string; whatsapp: string
   publicacionActiva: boolean // si está activa, la web muestra a qué hora sale el menú
   bebida: string; tituloHoy: string; tituloManana: string; tituloOtro: string
+  // Lo que pasa solo
+  cierreAuto: boolean; salidaAuto: boolean; minutosSalida: number; entregaAuto: boolean; repetirMenu: boolean
+  portadaTitulo: string; portadaTexto: string
 }
 
 export interface DB {
   version: number
   fecha: string // fecha de atención que se muestra
   momento: Momento
+  simulado?: string // día en que la demo fijó un momento a mano
+  proximo?: string // cuándo toca el siguiente cambio automático
   seq: Record<string, number>
   config: Config
   categorias: Categoria[]; formulas: Formula[]

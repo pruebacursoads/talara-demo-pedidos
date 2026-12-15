@@ -1,11 +1,12 @@
 // Publicar el menú del día y ajustar el stock: la tarea diaria del negocio.
 // Solo se ve lo que está en el menú; el resto de la carta se busca cuando hace falta.
 import { useState } from 'react'
+import Desplegable from '../../components/Desplegable'
 import Foto from '../../components/Foto'
 import { Icono, useAviso } from '../../components/ui'
 import Selector from './Selector'
 import { ejecutar, useDB } from '../../lib/store'
-import { agregarAlMenu, ajustarStock, categorias, disponible, menuDe, platosDeMenu, platosDeParte, publicarMenu, quitarDelMenu, textoForma, textoPartes, tituloMenu } from '../../lib/reglas'
+import { agregarAlMenu, ajustarStock, categoriaDe, categorias, disponible, menuAnterior, menuDe, platosDeMenu, platosDeParte, publicarMenu, quitarDelMenu, textoForma, textoPartes, tituloMenu } from '../../lib/reglas'
 import { diaSemana, fechaCorta, fechaLarga, hora12, siguienteHabil, soles } from '../../lib/fechas'
 import type { DB, Menu, Plato } from '../../lib/types'
 
@@ -23,29 +24,28 @@ const textoGrupo = (db: DB, m: Menu) => {
 /** Muestra qué formas de pedir verá el cliente con los platos elegidos. */
 function SeOfrece({ partes }: { partes: Set<number> }) {
   const db = useDB()
+  const menus = db.formulas.filter(f => f.activa).map(f => ({ ...f, faltan: f.partes.filter(c => !partes.has(c)) }))
+  const listos = menus.filter(f => !f.faltan.length).length
   return (
-    <div className="se-ofrece">
-      <b>El cliente podrá pedir:</b>
-      <div>
-        {db.formulas.filter(f => f.activa).map(f => {
-          const faltan = f.partes.filter(c => !partes.has(c))
-          return (
-            <span key={f.id} className={`chip ${faltan.length ? 'anulado' : 'entregado'}`}>
-              {f.nombre} · {faltan.length ? `falta ${textoPartes(db, [...new Set(faltan)]).toLowerCase()}` : soles(f.precio)}
-            </span>
-          )
-        })}
-      </div>
-    </div>
+    <details className="se-ofrece">
+      <summary><span>El cliente podrá pedir <b>{listos} de {menus.length} menús</b></span> <Icono n="desplegar" t={18} /></summary>
+      <ul>
+        {menus.map(f => (
+          <li key={f.id} className={f.faltan.length ? 'falta' : ''}>
+            <span>{f.nombre}</span>
+            <b>{f.faltan.length ? `falta ${textoPartes(db, [...new Set(f.faltan)]).toLowerCase()}` : soles(f.precio)}</b>
+          </li>
+        ))}
+      </ul>
+    </details>
   )
 }
 
 function Pestanas({ valor, onCambiar, cuenta }: { valor: number; onCambiar: (id: number) => void; cuenta: (id: number) => number }) {
   const db = useDB()
   return (
-    <div className="filtro-chips grandes" role="group" aria-label="Parte del menú">
-      {categorias(db).map(c => <button type="button" key={c.id} aria-pressed={valor === c.id} onClick={() => onCambiar(c.id)}>{c.nombre} <i>{cuenta(c.id)}</i></button>)}
-    </div>
+    <Desplegable clase="grande" titulo="Sección que estás viendo · toca para cambiar" encabezado="Elige la sección" valor={valor} onElegir={onCambiar}
+      opciones={categorias(db).map(c => ({ valor: c.id, texto: c.nombre, lado: `${cuenta(c.id)}` }))} />
   )
 }
 
@@ -62,16 +62,25 @@ function Contador({ valor, min, nombre, onCambiar }: { valor: number; min: numbe
 export default function MenuDia() {
   const db = useDB()
   const siguiente = siguienteHabil(db.fecha)
-  const [pestana, setPestana] = useState<'actual' | 'nuevo'>('actual')
+  const terminado = db.momento === 'cerrado'
+  // Cuando la venta del día ya terminó, lo que toca es el siguiente.
+  const [elegida, setPestana] = useState<'actual' | 'nuevo' | ''>('')
+  const pestana = elegida || (terminado ? 'nuevo' : 'actual')
   const fecha = pestana === 'actual' ? db.fecha : siguiente
   const menu = menuDe(db, fecha)
+  const c = db.config
+  const estado = !menu ? 'Todavía no está publicado. Revisa los platos y toca “Publicar menú”.'
+    : pestana === 'nuevo' ? (c.publicacionActiva ? `Listo. Los clientes lo verán a las ${hora12(c.horaPublica)}` : 'Listo. Los clientes lo verán cuando termine la venta de hoy.')
+    : terminado ? 'La venta de este día ya terminó.' : 'Publicado: los clientes ya lo están viendo.'
   return (
     <>
       <h1>Menú del día</h1>
-      <div className="modo">
-        <button aria-pressed={pestana === 'actual'} onClick={() => setPestana('actual')}>En venta · {diaSemana(db.fecha)}</button>
-        <button aria-pressed={pestana === 'nuevo'} onClick={() => setPestana('nuevo')}>El siguiente · {diaSemana(siguiente)}</button>
+      <p className="guia">Aquí eliges <b>qué platos se venden cada día</b> y cuántas porciones hay de cada uno.</p>
+      <div className="modo dias">
+        <button aria-pressed={pestana === 'actual'} onClick={() => setPestana('actual')}><b>{diaSemana(db.fecha)}</b><small>{terminado ? 'ya se vendió' : menu || pestana === 'nuevo' ? 'en venta' : 'por publicar'}</small></button>
+        <button aria-pressed={pestana === 'nuevo'} onClick={() => setPestana('nuevo')}><b>{diaSemana(siguiente)}</b><small>el siguiente</small></button>
       </div>
+      <p className={`nota ${menu ? 'ok' : ''}`}>{estado}</p>
       {menu ? <Publicado key={menu.id} menu={menu} /> : <Nuevo key={fecha} fecha={fecha} />}
     </>
   )
@@ -91,6 +100,7 @@ function Publicado({ menu }: { menu: Menu }) {
     <>
       <section className="tarjeta">
         <h2>{fechaLarga(menu.fecha)} <small>{enMenu.length} platos</small></h2>
+        <p className="tenue">Elige la sección. Con <b>− +</b> cambias las porciones; <b>Quitar</b> lo saca del menú y <b>Se acabó</b> lo marca agotado.</p>
         <SeOfrece partes={new Set(enMenu.filter(x => disponible(x.mp) > 0).map(x => x.plato.categoriaId))} />
         <Pestanas valor={parte} onCambiar={setParte} cuenta={id => enMenu.filter(x => x.plato.categoriaId === id).length} />
         <div className="rejilla-stock">
@@ -106,7 +116,7 @@ function Publicado({ menu }: { menu: Menu }) {
           ))}
         </div>
         {!filas.length && <p className="vacio">Nada de esta parte en el menú.</p>}
-        <button type="button" className="btn sec" onClick={() => setBuscar(true)}><Icono n="mas" /> Agregar plato</button>
+        <button type="button" className="btn sec grande" onClick={() => setBuscar(true)}><Icono n="mas" /> Agregar {categoriaDe(db, parte)?.nombre.toLowerCase()}</button>
       </section>
       <details className="tarjeta plegable">
         <summary><h2>Texto para el grupo</h2></summary>
@@ -133,14 +143,14 @@ function Publicado({ menu }: { menu: Menu }) {
 function Nuevo({ fecha }: { fecha: string }) {
   const db = useDB()
   const aviso = useAviso()
-  const base = menuDe(db, db.fecha)
+  const base = menuAnterior(db, fecha)
   // Se parte del menú anterior: casi siempre solo cambian uno o dos platos.
-  const [stock, setStock] = useState<Record<number, number>>(() => Object.fromEntries(base ? platosDeMenu(db, base.id).map(x => [x.plato.id, x.mp.stock]) : []))
+  const [stock, setStock] = useState<Record<number, number>>(() => Object.fromEntries(base ? platosDeMenu(db, base.id).map(x => [x.plato.id, x.mp.inicial ?? x.mp.stock]) : []))
   const [parte, setParte] = useState(categorias(db)[0].id)
   const [buscar, setBuscar] = useState(false)
   const elegidos = db.platos.filter(p => stock[p.id] > 0)
   const filas = elegidos.filter(p => p.categoriaId === parte)
-  const poner = (platos: Plato[], n: number) => setStock(s => ({ ...s, ...Object.fromEntries(platos.map(p => [p.id, n])) }))
+  const poner = (platos: Pick<Plato, 'id'>[], n: number) => setStock(s => ({ ...s, ...Object.fromEntries(platos.map(p => [p.id, n])) }))
   const publicar = () => {
     const r = ejecutar(d => publicarMenu(d, fecha, elegidos.map(p => ({ platoId: p.id, stock: stock[p.id] }))))
     aviso(r.ok ? `Menú del ${fechaLarga(fecha)} publicado.` : r.error, r.ok ? 'ok' : 'mal')
@@ -148,7 +158,7 @@ function Nuevo({ fecha }: { fecha: string }) {
   return (
     <section className="tarjeta">
       <h2>{fechaLarga(fecha)} <small>{elegidos.length} platos</small></h2>
-      <p className="tenue">Viene copiado del menú anterior. Cambia lo que haga falta, pon las porciones y publica.</p>
+      <p className="tenue">Viene copiado del menú anterior: cambia lo que haga falta y publica.{db.config.repetirMenu ? ' Si no lo haces, esta copia sale sola.' : ''}</p>
       <SeOfrece partes={new Set(elegidos.map(p => p.categoriaId))} />
       <Pestanas valor={parte} onCambiar={setParte} cuenta={id => elegidos.filter(p => p.categoriaId === id).length} />
       <div className="rejilla-stock">
@@ -162,9 +172,8 @@ function Nuevo({ fecha }: { fecha: string }) {
         ))}
       </div>
       {!filas.length && <p className="vacio">Nada de esta parte todavía.</p>}
-      <button type="button" className="btn sec" onClick={() => setBuscar(true)}><Icono n="mas" /> Agregar platos</button>
+      <button type="button" className="btn sec grande agregar-seccion" onClick={() => setBuscar(true)}><Icono n="mas" /> Agregar {categoriaDe(db, parte)?.nombre.toLowerCase()}</button>
       <button className="btn pri grande" onClick={publicar}>Publicar menú · {elegidos.length} platos</button>
-      <p className="tenue">{db.config.publicacionActiva ? `En la versión final, si lo publicas antes, los clientes lo verán a las ${hora12(db.config.horaPublica)}` : 'La publicación programada está apagada: se ve apenas lo publiques.'}</p>
       {buscar && (
         <Selector categoriaId={parte} elegidos={elegidos.map(p => p.id)} onCerrar={() => setBuscar(false)}
           onAlternar={(platos, quitar) => poner(platos, quitar ? 0 : 10)} />

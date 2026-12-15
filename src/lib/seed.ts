@@ -1,7 +1,8 @@
 // Datos de partida: platos, precios, puntos y edificios de 02_datos_prueba.sql. Personas y pedidos ficticios.
 // Los postres, algunos platos y las formas de pedir con postre son ejemplos para mostrar lo configurable.
 import type { DB, Plato } from './types.js'
-import { diaHabilAnterior, hoy, siguienteHabil } from './fechas.js'
+import { diaHabilAnterior, siguienteHabil } from './fechas.js'
+import { AJUSTES, automatizar, segunReloj } from './reloj.js'
 import { anular, registrarPedido, type Comida } from './reglas.js'
 
 export const VERSION = 13
@@ -11,13 +12,15 @@ export const TOKEN_FRECUENTE = 'demo-frecuente'
 const ENTRADA = 1, FONDO = 2, POSTRE = 3, EXTRA = 4, ESPECIAL = 5
 
 export function crearBaseInicial(): DB {
-  const fecha = siguienteHabil(hoy())
+  const config = {
+    umbral: 5, fidelidad: true, premioCada: 10, horaPublica: '16:00', horaCierre: '11:00', vehiculoHasta: '14:00', whatsapp: '',
+    publicacionActiva: true, bebida: 'Refresco del día', tituloHoy: 'Menú de hoy', tituloManana: 'Menú de mañana', tituloOtro: 'Menú del {día}',
+    ...AJUSTES,
+  }
+  // El día que toca atender según la hora; los pedidos de ejemplo se cargan con las reservas abiertas.
+  const { fecha } = segunReloj(config, new Date())
   const db: DB = {
-    version: VERSION, fecha, momento: 'abierto', seq: {},
-    config: {
-      umbral: 5, fidelidad: true, premioCada: 10, horaPublica: '16:00', horaCierre: '11:00', vehiculoHasta: '14:00', whatsapp: '',
-      publicacionActiva: true, bebida: 'Refresco del día', tituloHoy: 'Menú de hoy', tituloManana: 'Menú de mañana', tituloOtro: 'Menú del {día}',
-    },
+    version: VERSION, fecha, momento: 'abierto', seq: {}, config,
     categorias: [
       { id: ENTRADA, nombre: 'Entrada', orden: 1, agregado: false },
       { id: FONDO, nombre: 'Plato de fondo', orden: 2, agregado: false },
@@ -129,5 +132,6 @@ export function crearBaseInicial(): DB {
     f = diaHabilAnterior(f)
     db.historico.unshift({ fecha: f, menus, venta })
   }
+  automatizar(db)
   return db
 }

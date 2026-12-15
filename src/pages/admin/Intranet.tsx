@@ -16,8 +16,8 @@ import { Clientes, Configuracion, Impresion, Reclamaciones, Reportes } from './G
 type Pagina = { ruta: string; nombre: string; icono: IconoNombre; admin?: boolean; corto?: string; el: () => React.ReactNode }
 const PAGINAS: Pagina[] = [
   { ruta: '', nombre: 'Hoy', icono: 'hoy', el: Hoy },
-  { ruta: 'menu', nombre: 'Menú del día', icono: 'menu', admin: true, el: MenuDia },
-  { ruta: 'carta', nombre: 'Carta y precios', icono: 'carta', admin: true, el: Carta },
+  { ruta: 'menu', nombre: 'Menú del día', corto: 'Menú', icono: 'menu', admin: true, el: MenuDia },
+  { ruta: 'carta', nombre: 'Platos y precios', corto: 'Platos', icono: 'carta', admin: true, el: Carta },
   { ruta: 'pedidos', nombre: 'Pedidos', icono: 'lista', el: Pedidos },
   { ruta: 'cocina', nombre: 'Cocina', icono: 'olla', el: Cocina },
   { ruta: 'reparto', nombre: 'Reparto', icono: 'reparto', el: Reparto },
@@ -30,8 +30,9 @@ const PAGINAS: Pagina[] = [
   { ruta: 'monitoreo', nombre: 'Monitoreo', icono: 'pulso', admin: true, el: Monitoreo },
   { ruta: 'configuracion', nombre: 'Configuración', icono: 'ajustes', admin: true, el: Configuracion },
 ]
-const EN_BARRA = ['', 'pedidos', 'reparto', 'venta']
-const MOMENTOS = { abierto: 'Reservas abiertas', vehiculo: 'Venta en vehículo', previo: 'Menú sin publicar' }
+// En el celular van a la mano las tareas de cada quien; el resto está en “Más”.
+const EN_BARRA: Record<Perfil, string[]> = { Administrador: ['', 'menu', 'carta', 'pedidos'], Operador: ['', 'pedidos', 'reparto', 'venta'] }
+const MOMENTOS = { abierto: 'Reservas abiertas', vehiculo: 'Venta en el vehículo', previo: 'Menú sin publicar', cerrado: 'Venta del día terminada' }
 
 const leerPerfil = () => { try { return sessionStorage.getItem('talara-perfil') as Perfil | null } catch { return null } }
 
@@ -101,7 +102,7 @@ export default function Intranet() {
       </nav>
       <div className="intra-cuerpo">
         <header className="intra-cab">
-          <div><b>Atención: {fechaLarga(db.fecha)}</b><small><span className={`punto ${db.momento}`} /> {MOMENTOS[db.momento]} · cierre {hora12(db.config.horaCierre)}</small></div>
+          <div><b>Atención: {fechaLarga(db.fecha)}</b><small><span className={`punto ${db.momento}`} /> {MOMENTOS[db.momento]}{db.momento === 'abierto' ? ` · cierran ${hora12(db.config.horaCierre)}` : ''}{db.simulado ? ' · simulado' : ''}</small></div>
           <button className="btn sec chico" aria-label={`Salir (${perfil})`} onClick={salir}><Icono n="salir" t={16} /> <span>{perfil}</span></button>
         </header>
         <main>
@@ -112,7 +113,7 @@ export default function Intranet() {
         </main>
       </div>
       <nav className="inferior" aria-label="Accesos rápidos">
-        {visibles.filter(p => EN_BARRA.includes(p.ruta)).map(p => enlace(p, true))}
+        {visibles.filter(p => EN_BARRA[perfil].includes(p.ruta)).map(p => enlace(p, true))}
         <button onClick={() => setMas(true)}><Icono n="ajustes" /><span>Más</span></button>
       </nav>
       {mas && <Hoja titulo="Todas las secciones" onCerrar={() => setMas(false)}><div className="mas-lista">{visibles.map(p => enlace(p))}</div></Hoja>}

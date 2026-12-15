@@ -1,5 +1,6 @@
 // Sorteos y premios: la administradora anota a quien ganó; la web lo reconoce por su celular.
 import { useState, type FormEvent } from 'react'
+import Desplegable from '../../components/Desplegable'
 import { useAviso } from '../../components/ui'
 import { ejecutar, useDB } from '../../lib/store'
 import { guardarPremio, quitarPremio } from '../../lib/reglas'
@@ -41,9 +42,7 @@ export default function Premios() {
         <div className="rejilla">
           <label className="campo">Nombre<input value={p.nombre} onChange={e => setP({ ...p, nombre: e.target.value })} /></label>
           <label className="campo">Celular<input inputMode="numeric" value={p.celular} onChange={e => setP({ ...p, celular: e.target.value.replace(/\D/g, '').slice(0, 9) })} placeholder="9 dígitos" /></label>
-          <label className="campo">Punto
-            <select value={p.puntoId} onChange={e => setP({ ...p, puntoId: Number(e.target.value) })}>{db.puntos.map(x => <option key={x.id} value={x.id}>{x.nombre}</option>)}</select>
-          </label>
+          <Desplegable titulo="Punto" valor={p.puntoId} onElegir={puntoId => setP({ ...p, puntoId })} opciones={db.puntos.map(x => ({ valor: x.id, texto: x.nombre }))} />
           <label className="campo">Desde el día<input type="date" value={p.desde} onChange={e => setP({ ...p, desde: e.target.value })} /></label>
           <label className="campo">Días de atención<input type="number" min={1} max={60} value={p.dias || ''} onChange={e => setP({ ...p, dias: Math.floor(Number(e.target.value)) })} /></label>
           <label className="campo">Motivo<input value={p.motivo} onChange={e => setP({ ...p, motivo: e.target.value })} maxLength={40} /></label>
@@ -53,9 +52,7 @@ export default function Premios() {
       </form>
 
       <section className="tarjeta">
-        <div className="cuentas">
-          {db.puntos.map(x => <span key={x.id} className="chip reservado">{x.nombre}: {vigentes.filter(v => v.puntoId === x.id).length}</span>)}
-        </div>
+        <p className="tenue">Vigentes por punto: {db.puntos.map(x => `${x.nombre} ${vigentes.filter(v => v.puntoId === x.id).length}`).join(' · ')}</p>
         {!db.premios.length && <p className="vacio">Todavía no hay ganadores.</p>}
         <ul className="premios-lista">
           {db.premios.map(x => (

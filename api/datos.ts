@@ -16,7 +16,7 @@ function almacenNeon(url: string): Almacen {
   return {
     async cabecera() {
       await lista()
-      const filas = await sql`select rev, datos->>'fecha' as fecha, (datos->>'version')::int as version from talara_demo where id = 1`
+      const filas = await sql`select rev, (datos->>'version')::int as version, datos->>'proximo' as proximo from talara_demo where id = 1`
       return (filas[0] as Cabecera | undefined) ?? null
     },
     async leer() {

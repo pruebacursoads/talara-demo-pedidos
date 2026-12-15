@@ -1,6 +1,7 @@
 // Lo que se usa mientras se atiende: Hoy, Pedidos y Cocina.
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import Desplegable from '../../components/Desplegable'
 import Foto from '../../components/Foto'
 import { Hoja, Icono, useAviso } from '../../components/ui'
 import Ticket80 from '../../components/Ticket80'
@@ -8,7 +9,8 @@ import { ejecutar, useDB } from '../../lib/store'
 import {
   anular, anularTicket, avanzar, cambiarMomento, categorias, disponible, lugarDe, menuDe, platosDeMenu, platosDeParte, SIGUIENTE, textoLineas,
 } from '../../lib/reglas'
-import { diaHabilAnterior, fechaCorta, hora12, horaDe, soles } from '../../lib/fechas'
+import { diaHabilAnterior, fechaCorta, fechaLarga, hora12, horaDe, siguienteHabil, soles } from '../../lib/fechas'
+import { restarMinutos } from '../../lib/reloj'
 import type { DB, Estado, Pedido } from '../../lib/types'
 import { useImprimir } from './useImprimir'
 
@@ -32,11 +34,16 @@ export function Hoy() {
   const menu = menuDe(db, db.fecha)
   const c = db.config
 
+  const cerradas = db.momento === 'vehiculo' || db.momento === 'cerrado'
+  const enPunto = (puntoId: number) => vivos.filter(x => x.puntoId === puntoId && x.origen === 'web')
+  const solo = (si: boolean) => (si ? ' · automático' : '')
   const agenda = [
-    { hora: `${fechaCorta(diaHabilAnterior(db.fecha))}${c.publicacionActiva ? ` · ${hora12(c.horaPublica)}` : ''}`, que: 'Publicar el menú', hecho: db.momento !== 'previo', a: 'menu' },
-    { hora: `${hora12(c.horaCierre)} · automático`, que: 'Cierran las reservas y pasan a cocina', hecho: db.momento === 'vehiculo', a: 'pedidos' },
-    { hora: hora12(c.horaCierre), que: sinImprimir ? `Imprimir ${sinImprimir} tickets` : 'Tickets impresos', hecho: !sinImprimir, a: 'impresion' },
-    ...db.puntos.map(p => ({ hora: hora12(p.hora), que: `Entregar en ${p.nombre}`, hecho: vivos.filter(x => x.puntoId === p.id).every(x => x.estado === 'entregado'), a: 'reparto' })),
+    { hora: `${fechaCorta(diaHabilAnterior(db.fecha))}${c.publicacionActiva ? ` · ${hora12(c.horaPublica)}` : ''}${solo(c.repetirMenu)}`, que: 'El menú sale en la web', hecho: db.momento !== 'previo', a: 'menu' },
+    { hora: `${hora12(c.horaCierre)}${solo(c.cierreAuto)}`, que: 'Cierran las reservas y los pedidos pasan a cocina', hecho: cerradas, a: 'pedidos' },
+    { hora: `${hora12(c.horaCierre)} · lo haces tú`, que: sinImprimir ? `Imprimir ${sinImprimir} tickets` : 'Tickets impresos', hecho: !sinImprimir, a: 'impresion' },
+    ...db.puntos.map(p => ({ hora: `${hora12(restarMinutos(p.hora, c.minutosSalida))}${solo(c.salidaAuto)}`, que: `Aviso “En camino” a ${p.nombre}`, hecho: cerradas && enPunto(p.id).every(x => x.estado !== 'reservado' && x.estado !== 'en_preparacion'), a: 'reparto' })),
+    ...db.puntos.map(p => ({ hora: `${hora12(p.hora)} · lo haces tú`, que: `Entregar y cobrar en ${p.nombre}`, hecho: cerradas && enPunto(p.id).every(x => x.estado === 'entregado'), a: 'reparto' })),
+    { hora: `${hora12(c.vehiculoHasta)}${solo(c.cierreAuto)}`, que: 'Termina la venta del día', hecho: db.momento === 'cerrado', a: '' },
   ]
   const siguiente = agenda.findIndex(x => !x.hecho)
   const quedan = menu ? platosDeMenu(db, menu.id).sort((a, b) => disponible(a.mp) - disponible(b.mp)).slice(0, 6) : []
@@ -44,6 +51,9 @@ export function Hoy() {
   return (
     <>
       <h1>Hoy</h1>
+      {db.momento === 'cerrado' && (
+        <p className="nota">La venta de hoy terminó. El {fechaLarga(siguienteHabil(db.fecha))} se muestra en la web desde las {hora12(c.horaPublica)} <Link to="/equipo/menu">Revisar ese menú</Link></p>
+      )}
       <div className="cifras">
         <div><small>Pedidos</small><b>{vivos.length}</b></div>
         <div><small>Comidas</small><b>{tickets.length}</b></div>
@@ -58,10 +68,11 @@ export function Hoy() {
               <li key={i} className={x.hecho ? 'hecho' : i === siguiente ? 'actual' : ''}>
                 <span className="marca">{x.hecho ? <Icono n="check" t={14} /> : null}</span>
                 <span><b>{x.que}</b><small>{x.hora}</small></span>
-                {i === siguiente && <Link className="btn pri chico" to={`/equipo/${x.a}`}>Ir</Link>}
+                {i === siguiente && x.a && <Link className="btn pri chico" to={`/equipo/${x.a}`}>Ir</Link>}
               </li>
             ))}
           </ol>
+          <p className="tenue">Lo que dice “automático” pasa solo a su hora. Se ajusta en <Link to="/equipo/configuracion">Configuración</Link>.</p>
           {db.momento === 'abierto' && (
             <button className="btn sec chico" onClick={() => {
               const r = ejecutar(d => cambiarMomento(d, 'vehiculo'))
@@ -110,17 +121,13 @@ export function Pedidos() {
       <h1>Pedidos <small>{lista.length}</small></h1>
       <div className="filtros">
         <input type="search" value={busca} onChange={e => setBusca(e.target.value)} placeholder="Buscar código, nombre o celular" aria-label="Buscar pedido" />
-        <select value={edificio} onChange={e => setEdificio(Number(e.target.value))} aria-label="Edificio">
-          <option value={0}>Todos los edificios</option>
-          {db.edificios.map(x => <option key={x.id} value={x.id}>{x.nombre}</option>)}
-        </select>
       </div>
-      <div className="filtro-chips" role="group" aria-label="Estado">
-        <button type="button" aria-pressed={!estado} onClick={() => setEstado('')}>Todos <i>{base.length}</i></button>
-        {(Object.keys(NOMBRES) as Estado[]).map(e => {
-          const n = base.filter(p => p.estado === e).length
-          return n > 0 || estado === e ? <button type="button" key={e} aria-pressed={estado === e} onClick={() => setEstado(e)}>{NOMBRES[e]} <i>{n}</i></button> : null
-        })}
+      <div className="dos-filtros">
+        <Desplegable clase="chico" titulo="Edificio" valor={edificio} onElegir={setEdificio}
+          opciones={[{ valor: 0, texto: 'Todos' }, ...db.puntos.flatMap(k => db.edificios.filter(x => x.puntoId === k.id).map(x => ({ valor: x.id, texto: x.nombre, grupo: k.nombre })))]} />
+        <Desplegable clase="chico" titulo="Estado" valor={estado} onElegir={setEstado}
+          opciones={[{ valor: '' as const, texto: 'Todos', lado: `${base.length}` },
+            ...(Object.keys(NOMBRES) as Estado[]).map(e => ({ valor: e, texto: NOMBRES[e], lado: `${base.filter(p => p.estado === e).length}` }))]} />
       </div>
       <ul className="filas">
         {lista.map(p => (
@@ -192,9 +199,9 @@ export function Cocina() {
   return (
     <>
       <div className="titulo-fila"><h1>Cocina</h1><button className="btn sec no-imprimir" onClick={() => window.print()}><Icono n="impresora" /> Imprimir lista</button></div>
-      <div className="filtro-chips grandes no-imprimir" role="group" aria-label="Parte del menú">
-        <button type="button" aria-pressed={!parte} onClick={() => setParte(0)}>Todo</button>
-        {categorias(db).map(c => <button type="button" key={c.id} aria-pressed={parte === c.id} onClick={() => setParte(c.id)}>{c.nombre} <i>{total(c.id)}</i></button>)}
+      <div className="no-imprimir">
+        <Desplegable titulo="Ver" valor={parte} onElegir={setParte}
+          opciones={[{ valor: 0, texto: 'Todo lo que hay que preparar' }, ...categorias(db).map(c => ({ valor: c.id, texto: c.nombre, lado: `${total(c.id)}` }))]} />
       </div>
       {categorias(db).filter(c => !parte || c.id === parte).map(c => {
         const lista = platosDeParte(db, menu.id, c.id).filter(x => todo || x.mp.vendidos > 0).sort((a, b) => b.mp.vendidos - a.mp.vendidos)

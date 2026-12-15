@@ -1,7 +1,8 @@
-import { useEffect, useState, type Dispatch, type SetStateAction } from 'react'
+import { useEffect, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import { useNavigate } from 'react-router-dom'
 import Marco from './Marco'
 import Carrusel from '../../components/Carrusel'
+import Desplegable from '../../components/Desplegable'
 import Foto from '../../components/Foto'
 import { Icono, useAviso } from '../../components/ui'
 import { accion, useDB, useToken } from '../../lib/store'
@@ -9,7 +10,7 @@ import {
   categoriaDe, categorias, clienteDelDispositivo, completa, disponible, fichaDe, formulasDelMenu, idsComida, menuDe,
   nombresComida, platosDeMenu, platosDeParte, precioComida, textoForma, tituloMenu, type Comida,
 } from '../../lib/reglas'
-import { cuando, hora12, soles } from '../../lib/fechas'
+import { aLas, cuando, fechaLarga, hora12, siguienteHabil, soles } from '../../lib/fechas'
 import type { Etapa, Formula, MenuPlato, Plato } from '../../lib/types'
 
 type Carrito = { carrito: Comida[]; setCarrito: Dispatch<SetStateAction<Comida[]>> }
@@ -42,7 +43,7 @@ export default function Inicio({ carrito, setCarrito }: Carrito) {
   const [platos, setPlatos] = useState<number[]>([])
   const [agregados, setAgregados] = useState<number[]>([])
   const [, setTic] = useState(0)
-  const menu = db.momento === 'previo' ? undefined : menuDe(db, db.fecha)
+  const menu = db.momento === 'previo' || db.momento === 'cerrado' ? undefined : menuDe(db, db.fecha)
   const cliente = clienteDelDispositivo(db, token)
 
   useEffect(() => {
@@ -54,7 +55,7 @@ export default function Inicio({ carrito, setCarrito }: Carrito) {
     return () => clearInterval(t)
   }, [])
 
-  if (!menu) return <Marco><SinMenu /></Marco>
+  if (!menu) return <Marco><SinMenu /><Pasos /></Marco>
   if (db.momento === 'vehiculo') return <Marco><Vehiculo /></Marco>
 
   // Unidades ya puestas en el pedido: no se puede pedir más de lo que queda.
@@ -122,20 +123,18 @@ export default function Inicio({ carrito, setCarrito }: Carrito) {
   // Los especiales van segundos: a la vista, sin quitarle el primer lugar al menú de siempre.
   const [primera, ...resto] = ofrecidas.filter(f => !f.especial)
   const carta = [primera, ...ofrecidas.filter(f => f.especial), ...resto].filter(Boolean)
+  const especial = ofrecidas.find(f => f.especial)
 
   return (
     <Marco barra={barra}>
-      <section className="portada">
-        <div className="portada-texto">
-          <h1>{tituloMenu(db, menu.fecha)}</h1>
-          {db.config.fidelidad && <p className="promo"><Icono n="regalo" t={20} /> Cada {db.config.premioCada} menús, 1 gratis</p>}
-          <div className="datos-portada">
-            <span><Icono n="reloj" t={16} /> Reservas hasta {cuando(menu.fecha)} {hora12(db.config.horaCierre)}</span>
-            {db.puntos.map(p => <span key={p.id}><Icono n="pin" t={16} /> {p.nombre} · {hora12(p.hora)}</span>)}
-          </div>
+      <Portada>
+        <button type="button" className="btn pri grande portada-cta" onClick={() => bajarA('formas')}>Reservar mi menú</button>
+        {db.config.fidelidad && <p className="promo"><Icono n="regalo" t={20} /> Cada {db.config.premioCada} menús, 1 gratis</p>}
+        <div className="datos-portada">
+          <span><Icono n="reloj" t={16} /> Reserva hasta {cuando(menu.fecha)} {aLas(db.config.horaCierre)}</span>
         </div>
-        <img className="portada-foto" src="/platos/portada.webp" alt="Platos del menú de TALARA!" />
-      </section>
+        <Puntos titulo="Dónde entregamos" />
+      </Portada>
 
       {cliente && (
         <section className="saludo">
@@ -157,17 +156,16 @@ export default function Inicio({ carrito, setCarrito }: Carrito) {
           {!formula ? <p className="nota">Por hoy se agotó todo lo disponible para armar un menú.</p> : (
             <>
               <section id="formas">
+                <p className="menu-fecha"><b>{tituloMenu(db, menu.fecha)}</b> {fechaLarga(menu.fecha)}</p>
                 <h2>¿Cómo lo quieres?</h2>
-                <Carrusel className="formas">
-                  {carta.map(f => (
-                    <button type="button" key={f.id} className="forma" aria-pressed={f.id === formula.id} onClick={() => cambiarFormula(f)}>
-                      {f.especial && <em>Especial</em>}
-                      <b>{f.nombre}</b>
-                      <small>{textoForma(db, f)}</small>
-                      <strong>{soles(f.precio)}</strong>
-                    </button>
-                  ))}
-                </Carrusel>
+                <Desplegable clase="grande" titulo="Tu menú · toca para cambiar" encabezado="¿Cómo lo quieres?" valor={formula.id}
+                  opciones={carta.map(f => ({ valor: f.id, texto: f.nombre, nota: textoForma(db, f), lado: soles(f.precio), sello: f.especial ? 'Especial' : undefined }))}
+                  onElegir={id => cambiarFormula(carta.find(f => f.id === id)!)} />
+                {especial && especial.id !== formula.id && (
+                  <button type="button" className="aviso-especial" onClick={() => cambiarFormula(especial)}>
+                    <i>Especial</i> <span>{especial.nombre} · {soles(especial.precio)}</span> <b>Elegir</b>
+                  </button>
+                )}
               </section>
 
               {formula.partes.map((categoria, i) => (
@@ -249,10 +247,8 @@ function Paso({ id, n, titulo, grupos, elegido, libres, onElegir }: {
         {grupos.length > 2 && <button type="button" className="btn enlace chico" onClick={() => setTodos(!todos)}>{todos ? 'Ver en fila' : `Ver los ${grupos.length}`}</button>}
       </div>
       {tipos.length > 1 && (
-        <div className="filtro-chips" role="group" aria-label="Tipo de plato">
-          <button type="button" aria-pressed={!filtro} onClick={() => setFiltro('')}>Todos</button>
-          {tipos.map(t => <button type="button" key={t} aria-pressed={filtro === t} onClick={() => setFiltro(t)}>{t}</button>)}
-        </div>
+        <Desplegable clase="chico" titulo="Filtrar por tipo" valor={filtro} onElegir={setFiltro}
+          opciones={[{ valor: '', texto: `Todos (${grupos.length})` }, ...tipos.map(t => ({ valor: t, texto: `${t} (${grupos.filter(g => g[0].plato.grupo === t).length})` }))]} />
       )}
       <Carrusel todos={todos}>
         {visibles.map(items => {
@@ -273,18 +269,15 @@ function Paso({ id, n, titulo, grupos, elegido, libres, onElegir }: {
                 {activo && <span className="ficha-check"><Icono n="check" t={16} /></span>}
                 {agotado ? <span className="etiqueta cero">Agotado</span> : total <= db.config.umbral && <span className="etiqueta poco">Quedan {total}</span>}
               </button>
-              {/* Todas las tarjetas tienen el mismo pie: presas en una fila que se desliza, o el tipo de plato. */}
+              {/* Todas las tarjetas tienen el mismo pie: lista desplegable de presas, o el tipo de plato. */}
               <div className="ficha-pie">
                 {primero.plato.familia ? (
-                  <div className="presas" role="group" aria-label={`Presa de ${nombre}`}>
-                    {items.map(x => (
-                      <button type="button" key={x.mp.id} aria-pressed={elegido === x.mp.id} disabled={libres(x.mp.id) <= 0 && elegido !== x.mp.id}
-                        onClick={e => {
-                          e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' })
-                          if (elegido !== x.mp.id) onElegir(x.mp.id)
-                        }}>{x.plato.variante}</button>
-                    ))}
-                  </div>
+                  <Desplegable clase="chico presa" titulo="Presa" encabezado={`Elige la presa · ${nombre}`} vacio="Elegir presa" valor={activo?.mp.id}
+                    opciones={items.map(x => {
+                      const sinStock = libres(x.mp.id) <= 0 && elegido !== x.mp.id
+                      return { valor: x.mp.id, texto: x.plato.variante!, nota: sinStock ? 'Agotada' : undefined, apagada: sinStock }
+                    })}
+                    onElegir={id => { if (id !== elegido) onElegir(id) }} />
                 ) : primero.plato.grupo && <span className="ficha-tipo">{primero.plato.grupo}</span>}
               </div>
             </article>
@@ -328,16 +321,53 @@ function Pasos() {
   )
 }
 
+/** La presentación: invita a reservar. Las fechas y el menú van debajo. */
+function Portada({ children }: { children: ReactNode }) {
+  const db = useDB()
+  return (
+    <section className="portada">
+      <div className="portada-texto">
+        <h1>{db.config.portadaTitulo}</h1>
+        <p className="portada-lema">{db.config.portadaTexto}</p>
+        {children}
+      </div>
+      <img className="portada-foto" src="/platos/portada.webp" alt="Platos del menú de TALARA!" />
+    </section>
+  )
+}
+
+/** Dónde y a qué hora se entrega, plegado para que la portada no crezca con más edificios. */
+function Puntos({ titulo }: { titulo: string }) {
+  const db = useDB()
+  return (
+    <details className="puntos-portada">
+      <summary><Icono n="pin" t={16} /> <span>{titulo}</span> <Icono n="desplegar" t={16} /></summary>
+      <ul>
+        {db.puntos.map(p => (
+          <li key={p.id}>
+            <b>{p.nombre}</b><em>{hora12(p.hora)}</em>
+            <small>{db.edificios.filter(e => e.puntoId === p.id && e.activo).map(e => e.nombre).join(' · ')}</small>
+          </li>
+        ))}
+      </ul>
+    </details>
+  )
+}
+
 function SinMenu() {
   const db = useDB()
   const aviso = useAviso()
+  const terminado = db.momento === 'cerrado'
+  const dia = cuando(terminado ? siguienteHabil(db.fecha) : db.fecha)
+  const elMenu = `El menú ${dia.startsWith('el ') ? `del ${dia.slice(3)}` : `de ${dia}`}`
   return (
-    <section className="estado-dia">
-      <img className="portada-foto" src="/platos/portada.webp" alt="" />
-      <h1>Estamos preparando el menú</h1>
-      <p>{db.config.publicacionActiva ? `El ${tituloMenu(db, db.fecha).toLowerCase()} se publica a las ${hora12(db.config.horaPublica)}` : 'Te avisamos apenas se publique.'}</p>
-      <button className="btn pri" onClick={() => aviso('Listo. En la versión final te llega el aviso al celular apenas se publique.')}><Icono n="campana" /> Avisarme cuando salga</button>
-    </section>
+    <Portada>
+      <div className="portada-aviso">
+        <b>{terminado ? 'Por hoy ya terminamos' : 'Estamos preparando el menú'}</b>
+        <p>{db.config.publicacionActiva ? `${elMenu} sale a las ${hora12(db.config.horaPublica)}` : `${elMenu} aparece aquí apenas esté listo.`}</p>
+      </div>
+      <button type="button" className="btn pri grande portada-cta" onClick={() => aviso('Listo. En la versión final te llega el aviso al celular apenas se publique.')}><Icono n="campana" /> Avisarme cuando salga</button>
+    </Portada>
   )
 }
 
@@ -347,20 +377,27 @@ function Vehiculo() {
   const quedan = platosDeMenu(db, menu.id).filter(x => disponible(x.mp) > 0)
   return (
     <>
-      <section className="estado-dia">
-        <h1>Las reservas de hoy ya cerraron</h1>
-        <p>Cerraron a las {hora12(db.config.horaCierre)} Todavía puedes comprar en nuestro vehículo hasta las {hora12(db.config.vehiculoHasta)}, mientras haya stock.</p>
-        <div className="datos-portada centrado">
-          {db.puntos.map(p => <span key={p.id}><Icono n="pin" t={16} /> {p.nombre} · desde {hora12(p.hora)}</span>)}
+      <Portada>
+        <div className="portada-aviso">
+          <b>Las reservas de hoy ya cerraron</b>
+          <p>Todavía puedes comprar en nuestro vehículo hasta las {hora12(db.config.vehiculoHasta)}, mientras haya stock.</p>
         </div>
-        {db.config.publicacionActiva && <p className="tenue">El siguiente menú se publica a las {hora12(db.config.horaPublica)}</p>}
-      </section>
+        {db.config.publicacionActiva && (
+          <div className="datos-portada"><span><Icono n="reloj" t={16} /> El siguiente menú sale {aLas(db.config.horaPublica)}</span></div>
+        )}
+        <Puntos titulo="Dónde encontrarnos" />
+      </Portada>
       <h2>Disponible ahora en el vehículo</h2>
-      <ul className="disponibles">
-        {quedan.map(({ mp, plato }) => (
-          <li key={mp.id}><Foto plato={plato} className="mini" /><span>{plato.nombre}</span><b>{disponible(mp) <= db.config.umbral ? `Quedan ${disponible(mp)}` : 'Disponible'}</b></li>
-        ))}
-      </ul>
+      {categorias(db).map(c => ({ ...c, platos: quedan.filter(x => x.plato.categoriaId === c.id) })).filter(c => c.platos.length).map((c, i) => (
+        <details className="tarjeta plegable" key={c.id} open={i === 0}>
+          <summary><h3>{c.nombre} <small>{c.platos.length}</small></h3></summary>
+          <ul className="disponibles">
+            {c.platos.map(({ mp, plato }) => (
+              <li key={mp.id}><Foto plato={plato} className="mini" /><span>{plato.nombre}</span><b>{disponible(mp) <= db.config.umbral ? `Quedan ${disponible(mp)}` : 'Disponible'}</b></li>
+            ))}
+          </ul>
+        </details>
+      ))}
       <p className="tenue">Las fotos son referenciales.</p>
     </>
   )

@@ -1,6 +1,7 @@
 // Reparto: un toque avisa a todos los clientes de un punto o de un edificio. Con la ubicación activada,
 // la llegada se marca sola al acercarse (solo mientras esta pantalla está abierta).
 import { useEffect, useState } from 'react'
+import Desplegable from '../../components/Desplegable'
 import { Icono, useAviso } from '../../components/ui'
 import { ejecutar, useDB } from '../../lib/store'
 import { avanzar, llegarAlEdificio, metros, ORDEN, salirAlPunto } from '../../lib/reglas'
@@ -18,10 +19,14 @@ export default function Reparto() {
   const [confirmar, setConfirmar] = useState(0)
   const [gps, setGps] = useState(guardado)
   const [estadoGps, setEstadoGps] = useState('')
+  const [ver, setVer] = useState(0) // punto que se está repartiendo; 0 = todos
   const pedidos = db.pedidos.filter(p => p.fecha === db.fecha && p.origen === 'web' && p.estado !== 'anulado')
   const hechos = pedidos.filter(p => p.estado === 'entregado').length
   const conUbicacion = db.edificios.filter(e => e.lat !== undefined).length
   const faltaAvisar = (p: Pedido, antes: 'en_camino' | 'en_puerta') => ORDEN.indexOf(p.estado) < ORDEN.indexOf(antes)
+  // Solo se abre el primer edificio que falta: con muchos edificios la lista sigue siendo corta.
+  const abrir = db.puntos.filter(p => !ver || p.id === ver).flatMap(p => db.edificios.filter(e => e.puntoId === p.id))
+    .find(e => pedidos.some(p => p.edificioId === e.id && p.estado !== 'entregado'))?.id
 
   useEffect(() => {
     if (!gps || !navigator.geolocation) return
@@ -75,7 +80,13 @@ export default function Reparto() {
         <p className="tenue">{!gps ? 'Apagado. Cada llegada se marca con un toque.' : !navigator.geolocation ? 'Este equipo no comparte ubicación.' : estadoGps || 'Buscando tu ubicación…'}{gps && !conUbicacion ? ' Primero guarda la ubicación de cada edificio en Configuración.' : ''}</p>
       </div>
 
-      {db.puntos.map(punto => {
+      <div className="no-imprimir">
+        <Desplegable titulo="Punto de entrega" valor={ver} onElegir={setVer}
+          opciones={[{ valor: 0, texto: 'Todos los puntos', lado: `${pedidos.length}` },
+            ...db.puntos.map(p => ({ valor: p.id, texto: p.nombre, nota: hora12(p.hora), lado: `${pedidos.filter(x => x.puntoId === p.id).length}` }))]} />
+      </div>
+
+      {db.puntos.filter(p => !ver || p.id === ver).map(punto => {
         const delPunto = pedidos.filter(p => p.puntoId === punto.id)
         const porSalir = delPunto.filter(p => faltaAvisar(p, 'en_camino')).length
         return (
@@ -93,7 +104,7 @@ export default function Reparto() {
               const pendientes = lista.filter(p => p.estado !== 'entregado').length
               const porLlegar = lista.filter(p => faltaAvisar(p, 'en_puerta')).length
               return (
-                <details key={e.id} className="tarjeta edificio plegable" open={pendientes > 0}>
+                <details key={e.id} className="tarjeta edificio plegable" open={e.id === abrir}>
                   <summary>
                     <h3>{e.nombre} <small>{lista.length} {lista.length === 1 ? 'pedido' : 'pedidos'} · {soles(lista.reduce((s, p) => s + p.total, 0))}{pendientes ? '' : ' · listo'}</small></h3>
                   </summary>

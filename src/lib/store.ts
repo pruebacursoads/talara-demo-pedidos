@@ -5,7 +5,7 @@ import { useSyncExternalStore } from 'react'
 import type { DB } from './types'
 import { ErrorNegocio } from './types'
 import { crearBaseInicial, TOKEN_FRECUENTE, VERSION } from './seed'
-import { hoy } from './fechas'
+import { automatizar } from './reloj'
 import { PUBLICAS, type Publicas } from './publicas'
 
 const KEY = 'talara-demo-v2'
@@ -23,8 +23,11 @@ const quitar = (k: string) => { try { localStorage.removeItem(k) } catch { /* mo
 function cargar(): DB {
   try {
     const d = JSON.parse(leer(KEY) ?? 'null') as DB | null
-    // Lo que se pruebe se conserva hasta que pasa el día de entrega; recién ahí se arma un día nuevo.
-    if (d && d.version === VERSION && d.fecha >= hoy()) return d
+    // Lo que se pruebe se conserva; el paso de los días lo resuelve el reloj.
+    if (d && d.version === VERSION) {
+      if (automatizar(d)) escribir(KEY, JSON.stringify(d))
+      return d
+    }
   } catch { /* datos dañados: se regeneran */ }
   const nueva = crearBaseInicial()
   escribir(KEY, JSON.stringify(nueva))
@@ -76,6 +79,8 @@ function aplicar(origen: DB, ops: Operacion[]) {
 export function ejecutar<T>(op: (borrador: DB) => T): Resultado<T> {
   const { r, borrador } = probar(db, op)
   if (!r.ok) return r
+  // Sin servidor el reloj corre aquí; compartida, lo aplica el servidor al guardar.
+  if (modo !== 'compartido') automatizar(borrador)
   db = borrador
   if (modo === 'compartido') {
     cola.push(op)
@@ -151,8 +156,18 @@ function detectar() {
   return (detectando ??= consultar().catch(() => { detectando = undefined }))
 }
 
+/** Sin servidor: publica, cierra y pasa de día en este navegador. */
+function ponerAlDia() {
+  const borrador = structuredClone(db)
+  if (!automatizar(borrador)) return
+  db = borrador
+  escribir(KEY, JSON.stringify(db))
+  avisar()
+}
+
 const refrescar = () => {
-  if (modo === 'buscando') void detectar()
+  if (modo === 'local') ponerAlDia()
+  else if (modo === 'buscando') void detectar()
   else if (modo === 'compartido' && !enviando && !cola.length) void consultar().catch(() => { /* se reintenta en la siguiente vuelta */ })
 }
 
@@ -167,7 +182,7 @@ async function enviar() {
       const { status, cuerpo } = await pedir('', { method: 'PUT', body: JSON.stringify({ rev, datos: borrador }) })
       if (status === 200) {
         rev = cuerpo.rev!
-        base = borrador
+        base = cuerpo.datos ?? borrador // el reloj del servidor pudo mover algo más
         cola = cola.slice(cuantos)
         if (rechazo) notificar(rechazo)
       } else if (status === 409) {

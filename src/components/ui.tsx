@@ -24,6 +24,7 @@ const TRAZOS = {
   carta: 'M6 3v6a3 3 0 0 0 6 0V3M9 3v18M18 3c-2 2-3 5-3 9h3v9', foto: 'M4 8h3l2-3h6l2 3h3v11H4zM12 16.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z',
   regalo: 'M4 11h16v9H4zM3 7h18v4H3zM12 7v13M12 7C10.5 3 6 3 7 6s5 1 5 1zm0 0c1.5-4 6-4 5-1s-5 1-5 1z', pulso: 'M3 12h4l2-6 4 12 2-6h6',
   lapiz: 'M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4', arriba: 'M12 19V5M6 11l6-6 6 6', abajo: 'M12 5v14M6 13l6 6 6-6',
+  desplegar: 'M6 9l6 6 6-6',
 }
 export type IconoNombre = keyof typeof TRAZOS
 export function Icono({ n, t = 20 }: { n: IconoNombre; t?: number }) {
@@ -38,10 +39,10 @@ export function Hoja({ titulo, onCerrar, children }: { titulo: string; onCerrar:
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => { ref.current?.showModal() }, [])
   return (
-    <dialog ref={ref} className="hoja" onClose={onCerrar} onClick={e => { if (e.target === ref.current) ref.current.close() }}>
+    <dialog ref={ref} className="hoja" onClose={e => { if (e.target === ref.current) onCerrar() }} onClick={e => { if (e.target === ref.current) ref.current.close() }}>
       <div className="hoja-cab">
         <h2>{titulo}</h2>
-        <button className="ico" aria-label="Cerrar" onClick={() => ref.current?.close()}><Icono n="cerrar" /></button>
+        <button type="button" className="ico" aria-label="Cerrar" onClick={() => ref.current?.close()}><Icono n="cerrar" /></button>
       </div>
       <div className="hoja-cuerpo">{children}</div>
     </dialog>
@@ -53,6 +54,14 @@ export const useAviso = () => useContext(Aviso)
 export function Avisos({ children }: { children: ReactNode }) {
   const [aviso, setAviso] = useState<{ texto: string; tipo: 'ok' | 'mal'; k: number } | null>(null)
   const mostrar = useCallback((texto: string, tipo: 'ok' | 'mal' = 'ok') => setAviso({ texto, tipo, k: Date.now() }), [])
+  const caja = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = caja.current
+    if (!el?.showPopover) return
+    // Se vuelve a abrir cada vez para quedar por encima de la ventana que esté abierta.
+    if (el.matches(':popover-open')) el.hidePopover()
+    if (aviso) el.showPopover()
+  }, [aviso])
   useEffect(() => {
     const solo = (e: Event) => mostrar((e as CustomEvent<string>).detail, 'mal')
     window.addEventListener('talara-aviso', solo)
@@ -66,7 +75,7 @@ export function Avisos({ children }: { children: ReactNode }) {
   return (
     <Aviso value={mostrar}>
       {children}
-      <div className="avisos" role="status" aria-live="polite">{aviso && <div key={aviso.k} className={`aviso ${aviso.tipo}`}>{aviso.texto}</div>}</div>
+      <div ref={caja} popover="manual" className="avisos" role="status" aria-live="polite">{aviso && <div key={aviso.k} className={`aviso ${aviso.tipo}`}>{aviso.texto}</div>}</div>
     </Aviso>
   )
 }

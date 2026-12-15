@@ -34,16 +34,24 @@ export const fechaLarga = (s: string) => {
   return `${DIAS[d.getDay()]} ${d.getDate()} de ${MESES[d.getMonth()]}`
 }
 export const fechaCorta = (s: string) => `${diaSemana(s).slice(0, 3)} ${s.slice(8)}/${s.slice(5, 7)}`
-/** "mañana" si es el día siguiente; si no, "el lunes". */
+/** "hoy" o "mañana" cuando toca; si no, "el lunes". */
 export const cuando = (s: string) => {
+  if (s === hoy()) return 'hoy'
   const m = new Date()
   m.setDate(m.getDate() + 1)
   return s === iso(m) ? 'mañana' : `el ${diaSemana(s)}`
+}
+/** "de hoy", "de mañana" o "del lunes". */
+export const deCuando = (s: string) => {
+  const c = cuando(s)
+  return c.startsWith('el ') ? `del ${c.slice(3)}` : `de ${c}`
 }
 export const hora12 = (h: string) => {
   const [a, b] = h.split(':').map(Number)
   return `${a % 12 || 12}:${pad(b)} ${a < 12 ? 'a. m.' : 'p. m.'}`
 }
+/** "a la 1:00 p. m." o "a las 12:30 p. m.". */
+export const aLas = (h: string) => `a ${hora12(h).startsWith('1:') ? 'la' : 'las'} ${hora12(h)}`
 export const horaDe = (isoLargo: string) => {
   const d = new Date(isoLargo)
   return hora12(`${d.getHours()}:${d.getMinutes()}`)

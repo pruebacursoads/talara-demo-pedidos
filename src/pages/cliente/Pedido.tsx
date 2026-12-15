@@ -4,7 +4,7 @@ import Marco from './Marco'
 import { BotonWhatsApp, Hoja, Icono, Logo, useAviso } from '../../components/ui'
 import { accion, useDB, useModo, useToken } from '../../lib/store'
 import { clienteDelDispositivo, lugarDe, ORDEN, textoLineas } from '../../lib/reglas'
-import { cuando, fechaLarga, hora12, horaDe, soles } from '../../lib/fechas'
+import { aLas, cuando, fechaLarga, hora12, horaDe, soles } from '../../lib/fechas'
 import { descargarConstancia } from '../../lib/pdf'
 import type { Estado } from '../../lib/types'
 
@@ -60,7 +60,7 @@ export default function Pedido() {
         <p className="codigo">{p.codigo}</p>
         {p.estado !== 'anulado' && (
           <>
-            <p className="donde"><b>{texto}</b><br />{cuando(p.fecha) === 'mañana' ? 'Mañana' : 'El'} {fechaLarga(p.fecha)} a la {hora12(punto.hora)}</p>
+            <p className="donde"><b>{texto}</b><br />{({ hoy: 'Hoy', mañana: 'Mañana' } as Record<string, string>)[cuando(p.fecha)] ?? 'El'} {fechaLarga(p.fecha)} {aLas(punto.hora)}</p>
             <div className="seguimiento" aria-live="polite">
               <p className="ahora">{AHORA[p.estado]}</p>
               <ol>

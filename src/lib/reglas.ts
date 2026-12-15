@@ -168,9 +168,9 @@ export function registrarPedido(db: DB, n: PedidoNuevo): Pedido {
   const regalo = celular ? premioDe(db, celular, menu.fecha) : undefined
   let porRegalar = !!regalo && !premioUsado(db, regalo.id, menu.fecha)
   for (const c of n.comidas) {
-    const f = db.formulas.find(x => x.id === c.formulaId && x.activa) ?? falla('Esa forma de pedir ya no está disponible.')
+    const f = db.formulas.find(x => x.id === c.formulaId && x.activa) ?? falla('Ese menú ya no está disponible.')
     if (c.platos.length !== f.partes.length || !completa(db, c)) falla(`"${f.nombre}": falta elegir un plato.`)
-    if (c.agregados.length && !f.agregados) falla(`"${f.nombre}" no permite agregados.`)
+    if (c.agregados.length && !f.agregados) falla(`"${f.nombre}" no permite extras.`)
     const lineas: Linea[] = []
     const agregar = (mpId: number, categoriaId: number | null, cantidad: number) => {
       const { plato, mp } = platoDe(db, mpId)
@@ -280,7 +280,7 @@ export const llegarAlEdificio = (db: DB, edificioId: number) => moverTodos(db, p
 /** A la hora de cierre las reservas pasan solas a cocina. */
 export function cambiarMomento(db: DB, momento: Momento) {
   db.momento = momento
-  if (momento === 'vehiculo') cerrarReservas(db)
+  if (momento === 'vehiculo' || momento === 'cerrado') cerrarReservas(db)
 }
 
 /** Distancia en metros entre dos coordenadas. */
@@ -295,21 +295,53 @@ export function publicarMenu(db: DB, fecha: string, platos: { platoId: number; s
   if (menuDe(db, fecha)) falla('El menú de ese día ya está publicado. Ajusta el stock en la otra pestaña.')
   const con = platos.filter(p => p.stock > 0)
   const partes = new Set(con.map(x => db.platos.find(p => p.id === x.platoId)!.categoriaId))
-  if (!db.formulas.some(f => f.activa && f.partes.every(c => partes.has(c)))) falla('Con esos platos no se puede armar ningún menú: agrega al menos un plato de cada parte.')
+  if (!db.formulas.some(f => f.activa && f.partes.every(c => partes.has(c)))) falla('Con esos platos no se puede armar ningún menú: agrega al menos un plato de cada sección.')
+  crearMenu(db, fecha, con)
+}
+
+function crearMenu(db: DB, fecha: string, platos: { platoId: number; stock: number }[]) {
   const id = nextId(db, 'menus')
   db.menus.push({ id, fecha })
-  for (const p of con) db.menuPlatos.push({ id: nextId(db, 'menuPlatos'), menuId: id, platoId: p.platoId, stock: p.stock, vendidos: 0 })
+  for (const p of platos) db.menuPlatos.push({ id: nextId(db, 'menuPlatos'), menuId: id, platoId: p.platoId, stock: p.stock, inicial: p.stock, vendidos: 0 })
+}
+
+/** El último menú armado antes de esa fecha. */
+export const menuAnterior = (db: DB, fecha: string) => db.menus.filter(m => m.fecha < fecha).sort((a, b) => b.fecha.localeCompare(a.fecha))[0]
+
+/** Si nadie preparó el menú de un día, se repite el último con sus porciones. */
+export function repetirMenu(db: DB, fecha = db.fecha) {
+  const anterior = menuAnterior(db, fecha)
+  if (!anterior) return false
+  const platos = db.menuPlatos.filter(m => m.menuId === anterior.id && db.platos.some(p => p.id === m.platoId && p.activo))
+    .map(m => ({ platoId: m.platoId, stock: m.inicial ?? m.stock }))
+  if (!platos.length) return false
+  crearMenu(db, fecha, platos)
+  return true
+}
+
+/** El menú en el que se trabaja: el que se vende ahora o, si la venta ya terminó, el siguiente. */
+export const fechaEnCurso = (db: DB) => (db.momento === 'cerrado' ? siguienteHabil(db.fecha) : db.fecha)
+
+/** Pone platos en el menú de un día; si ese menú todavía no existe, parte del anterior. */
+export function ponerEnMenu(db: DB, fecha: string, platoIds: number[], porciones: number) {
+  if (!menuDe(db, fecha) && !repetirMenu(db, fecha)) crearMenu(db, fecha, [])
+  const menu = menuDe(db, fecha)!
+  for (const id of platoIds) {
+    if (!db.menuPlatos.some(m => m.menuId === menu.id && m.platoId === id)) agregarAlMenu(db, menu.id, id, porciones)
+  }
 }
 
 export function ajustarStock(db: DB, mpId: number, stock: number) {
   const { mp, plato } = platoDe(db, mpId)
   if (!Number.isInteger(stock) || stock < mp.vendidos) falla(`${plato.nombre}: ya hay ${mp.vendidos} vendidas.`)
   mp.stock = stock
+  // "Se acabó" deja el stock en lo vendido; eso no cambia las porciones que se preparan otro día.
+  if (stock > mp.vendidos) mp.inicial = stock
 }
 
 export function agregarAlMenu(db: DB, menuId: number, platoId: number, stock: number) {
   if (db.menuPlatos.some(m => m.menuId === menuId && m.platoId === platoId)) falla('Ese plato ya está en el menú.')
-  db.menuPlatos.push({ id: nextId(db, 'menuPlatos'), menuId, platoId, stock, vendidos: 0 })
+  db.menuPlatos.push({ id: nextId(db, 'menuPlatos'), menuId, platoId, stock, inicial: stock, vendidos: 0 })
 }
 
 export function quitarDelMenu(db: DB, mpId: number) {
@@ -328,10 +360,11 @@ export interface DatosPlato {
   precio: number; foto?: string; presas: string; activo: boolean
 }
 
-export function guardarPlato(db: DB, d: DatosPlato) {
+/** Devuelve los platos guardados que quedan disponibles (uno por presa). */
+export function guardarPlato(db: DB, d: DatosPlato): number[] {
   const nombre = d.nombre.trim() || falla('Escribe el nombre del plato.')
-  const categoria = categoriaDe(db, d.categoriaId) ?? falla('Elige la parte del menú.')
-  if (categoria.agregado && !(d.precio > 0)) falla('Los agregados necesitan un precio.')
+  const categoria = categoriaDe(db, d.categoriaId) ?? falla('Elige qué es: entrada, plato de fondo…')
+  if (categoria.agregado && !(d.precio > 0)) falla('Los extras necesitan un precio.')
   const comun = {
     categoriaId: d.categoriaId, grupo: d.grupo.trim() || undefined, descripcion: d.descripcion.trim() || undefined,
     foto: d.foto, precio: categoria.agregado ? d.precio : undefined, activo: d.activo,
@@ -341,28 +374,34 @@ export function guardarPlato(db: DB, d: DatosPlato) {
   // Las presas de un mismo plato comparten nombre, foto y descripción: se editan juntas.
   const hermanos = actual ? db.platos.filter(p => (actual.familia ? p.familia === actual.familia : p.id === actual.id)) : []
   if (db.platos.some(p => !hermanos.includes(p) && (p.familia ?? p.nombre).toLowerCase() === nombre.toLowerCase())) falla(`"${nombre}" ya existe.`)
-  const crear = (datos: Omit<DB['platos'][number], 'id'>) => db.platos.push({ id: nextId(db, 'platos'), ...datos })
+  const crear = (datos: Omit<DB['platos'][number], 'id'>) => {
+    const id = nextId(db, 'platos')
+    db.platos.push({ id, ...datos })
+    return id
+  }
   if (!presas.length) {
-    if (actual?.familia) falla('Deja al menos una presa, o desactiva el plato.')
-    if (actual) Object.assign(actual, comun, { nombre })
-    else crear({ ...comun, nombre })
-    return
+    if (actual?.familia) falla('Deja al menos una presa, o apaga el plato.')
+    if (!actual) return [crear({ ...comun, nombre })]
+    Object.assign(actual, comun, { nombre })
+    return d.activo ? [actual.id] : []
   }
   const deLaPresa = (v: string) => ({ ...comun, nombre: `${nombre} (${v.toLowerCase()})`, familia: nombre, variante: v })
-  presas.forEach((v, i) => {
+  const ids = presas.map((v, i) => {
     const h = hermanos.find(p => p.variante?.toLowerCase() === v.toLowerCase()) ?? (i === 0 && actual && !actual.familia ? actual : undefined)
-    if (h) Object.assign(h, deLaPresa(v))
-    else crear(deLaPresa(v))
+    if (!h) return crear(deLaPresa(v))
+    Object.assign(h, deLaPresa(v))
+    return h.id
   })
   for (const h of hermanos) {
     if (h.variante && !presas.some(v => v.toLowerCase() === h.variante!.toLowerCase())) Object.assign(h, deLaPresa(h.variante), { activo: false })
   }
+  return d.activo ? ids : []
 }
 
 export function guardarFormula(db: DB, f: Omit<Formula, 'id'> & { id?: number }) {
   const nombre = f.nombre.trim() || falla('Ponle un nombre.')
   if (!(f.precio > 0)) falla('Indica el precio.')
-  if (!f.partes.length) falla('Elige al menos una parte del menú.')
+  if (!f.partes.length) falla('Elige al menos una sección.')
   const orden = (id: number) => categoriaDe(db, id)!.orden
   const datos = { ...f, nombre, partes: [...f.partes].sort((a, b) => orden(a) - orden(b)) }
   const actual = db.formulas.find(x => x.id === f.id)
@@ -394,8 +433,8 @@ export function moverCategoria(db: DB, id: number, paso: -1 | 1) {
 }
 
 export function borrarCategoria(db: DB, id: number) {
-  if (db.platos.some(p => p.categoriaId === id)) falla('Tiene platos: cámbialos de parte o desactívalos.')
-  if (db.formulas.some(f => f.partes.includes(id))) falla('Hay una forma de pedir que la usa.')
+  if (db.platos.some(p => p.categoriaId === id)) falla('Tiene platos: primero cámbialos de sección.')
+  if (db.formulas.some(f => f.partes.includes(id))) falla('Hay un menú que la usa.')
   db.categorias = db.categorias.filter(c => c.id !== id)
 }
 

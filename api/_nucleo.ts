@@ -3,10 +3,10 @@
 import type { DB } from '../src/lib/types.js'
 import { ErrorNegocio } from '../src/lib/types.js'
 import { crearBaseInicial, VERSION } from '../src/lib/seed.js'
-import { hoy } from '../src/lib/fechas.js'
+import { automatizar } from '../src/lib/reloj.js'
 import { PUBLICAS, vistaPublica, type Publicas } from '../src/lib/publicas.js'
 
-export interface Cabecera { rev: number; fecha: string; version: number }
+export interface Cabecera { rev: number; version: number; proximo: string | null }
 export interface Almacen {
   cabecera(): Promise<Cabecera | null>
   leer(): Promise<{ rev: number; datos: DB }>
@@ -26,9 +26,13 @@ export function crearApi(almacen: Almacen | null, clave: string | undefined) {
       await a.crear(crearBaseInicial())
       c = (await a.cabecera())!
     }
-    // Pasado el día de entrega (o si cambió la estructura) se arma un día nuevo.
-    if (c.version < VERSION || c.fecha < hoy()) {
+    // Si cambió la estructura se arma de nuevo; si no, se conserva todo y solo se aplica lo que toca por hora.
+    if (c.version < VERSION) {
       await a.guardar(c.rev, crearBaseInicial())
+      c = (await a.cabecera())!
+    } else if (!c.proximo || c.proximo <= new Date().toISOString()) {
+      const { rev, datos } = await a.leer()
+      if (automatizar(datos)) await a.guardar(rev, datos)
       c = (await a.cabecera())!
     }
     return c
@@ -50,7 +54,8 @@ export function crearApi(almacen: Almacen | null, clave: string | undefined) {
       if (!equipo) return json({ activa: true, error: 'clave' }, 401)
       const { rev, datos } = await req.json() as { rev: number; datos: DB }
       if (datos?.version !== VERSION || !Array.isArray(datos.pedidos)) return json({ activa: true, error: 'Datos no válidos.' }, 400)
-      if (await a.guardar(rev, datos)) return json({ activa: true, rev: rev + 1 })
+      const movido = automatizar(datos) // por si cambiaron los horarios
+      if (await a.guardar(rev, datos)) return json({ activa: true, rev: rev + 1, datos: movido ? datos : undefined })
       return json({ activa: true, ...await a.leer() }, 409)
     }
 

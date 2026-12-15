@@ -22,8 +22,8 @@ Es una solución para la demo: toda la base es un solo documento con número de 
 
 **Web del cliente**
 - Título según el día ("Menú de hoy", "Menú de mañana", "Menú del lunes").
-- Menú con fotos: se elige la forma de pedir (menú completo, especial de la casa, con postre, solo segundo…) y luego cada plato en una franja deslizable, con filtros por tipo y opción de ver todos.
-- Agregados con cantidad, stock visible cuando quedan pocos, presas en una fila que se desliza.
+- Menú con fotos: se elige la forma de pedir en una lista desplegable (menú completo, especial de la casa, con postre, solo segundo…) y luego cada plato en una franja deslizable, con filtro por tipo y opción de ver todos.
+- Agregados con cantidad, stock visible cuando quedan pocos; presas, edificios y filtros en listas desplegables, para que no crezca la pantalla.
 - Premio de sorteo: al escribir el celular ganador, el menú del día sale gratis. Para probar: **955555555**.
 - Datos en una sola pantalla, código `TAL-XXXX`, constancia en PDF, anulación total o por ticket hasta la hora de cierre.
 - Seguimiento del pedido: Reservado → En cocina → En camino → Llegó a tu edificio → Entregado.
@@ -40,7 +40,18 @@ Es una solución para la demo: toda la base es un solo documento con número de 
 - Hoy, Pedidos, Cocina, Venta en vehículo, Impresión de tickets de 80 mm, Clientes, Reportes, Reclamaciones y Configuración.
 - El operador solo ve lo necesario para atender.
 
-**Controles de la demo** (barra superior de la intranet): paleta de colores, momento del día, cliente frecuente y reinicio de datos.
+**Controles de la demo** (barra superior de la intranet): paleta de colores, momento del día (automático o simulado), cliente frecuente y reinicio de datos.
+
+## Lo que pasa solo
+
+Con la hora de Lima, de lunes a viernes (se apaga en Configuración):
+
+- 16:00 sale el menú del día siguiente; si nadie lo preparó, se repite el último.
+- 11:00 se cierran las reservas y los pedidos pasan a cocina.
+- 30 minutos antes de cada entrega, aviso "En camino".
+- 14:00 termina la venta en el vehículo y lo enviado queda como entregado.
+
+La lógica está en `src/lib/reloj.ts`. No hay un proceso programado: se pone al día cuando alguien abre la web o la intranet.
 
 ## Reglas del negocio en la demo
 

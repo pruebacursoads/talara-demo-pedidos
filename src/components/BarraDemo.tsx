@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { ejecutar, esFrecuente, ponerToken, reiniciarDemo, TOKEN_FRECUENTE, useDB, useEquipo, useModo, useToken } from '../lib/store'
 import type { Momento } from '../lib/types'
-import { cambiarMomento } from '../lib/reglas'
+import { simular } from '../lib/reloj'
 import { PALETAS, ponerPaleta, usePaleta } from '../lib/paleta'
 
 export function BarraDemo() {
@@ -39,10 +39,12 @@ export function BarraDemo() {
             </select>
           </label>
           <label>Momento del día
-            <select value={db.momento} onChange={e => ejecutar(d => cambiarMomento(d, e.target.value as Momento))}>
-              <option value="abierto">Reservas abiertas</option>
-              <option value="vehiculo">Venta en el vehículo (11 a 2)</option>
-              <option value="previo">Antes de publicar el menú</option>
+            <select value={db.simulado ? db.momento : 'auto'} onChange={e => ejecutar(d => simular(d, e.target.value as Momento | 'auto'))}>
+              <option value="auto">Automático (según la hora)</option>
+              <option value="abierto">Simular: reservas abiertas</option>
+              <option value="vehiculo">Simular: venta en el vehículo</option>
+              <option value="cerrado">Simular: venta terminada</option>
+              <option value="previo">Simular: sin menú publicado</option>
             </select>
           </label>
           <label>Cliente

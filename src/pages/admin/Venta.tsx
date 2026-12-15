@@ -1,14 +1,15 @@
 // Venta en el vehículo: tres toques. Se elige la forma de pedir, los platos (avanza solo) y se cobra.
 import { useState } from 'react'
+import Desplegable from '../../components/Desplegable'
 import Foto from '../../components/Foto'
 import { Icono, useAviso } from '../../components/ui'
-import { simple } from './Selector'
 import { ejecutar, useDB } from '../../lib/store'
 import {
   categoriaDe, completa, disponible, formulasDelMenu, idsComida, menuDe, nombresComida, platosDeMenu, platosDeParte, precioComida, registrarPedido,
   type Comida,
 } from '../../lib/reglas'
 import { cuando, hora12, soles } from '../../lib/fechas'
+import { simple } from '../../lib/texto'
 
 export default function Venta() {
   const db = useDB()
@@ -59,14 +60,13 @@ export default function Venta() {
     <>
       <h1>Venta en vehículo</h1>
       <p className="tenue">{db.momento === 'vehiculo' ? 'Toca los platos y cobra. El stock se descuenta al instante.' : `La venta en vehículo empieza ${cuando(db.fecha)} a las ${hora12(db.config.horaCierre)} y va hasta las ${hora12(db.config.vehiculoHasta)} Puedes probarla igual.`}</p>
-      <div className="filtro-chips" role="group" aria-label="Punto de venta">
-        {db.puntos.map(p => <button type="button" key={p.id} aria-pressed={punto === p.id} onClick={() => setPunto(p.id)}>{p.nombre}</button>)}
-      </div>
+      <Desplegable clase="chico" titulo="Punto de venta" valor={punto} onElegir={setPunto}
+        opciones={db.puntos.map(p => ({ valor: p.id, texto: p.nombre }))} />
       {!forma ? <p className="vacio">No queda nada para armar un menú.</p> : (
         <>
-          <div className="filtro-chips grandes" role="group" aria-label="Forma de pedir">
-            {formas.map(f => <button type="button" key={f.id} aria-pressed={f.id === forma.id} onClick={() => { setFormula(f.id); limpiar() }}>{f.nombre} <i>{soles(f.precio)}</i></button>)}
-          </div>
+          <Desplegable clase="grande" titulo="Menú que se vende · toca para cambiar" encabezado="¿Qué menú lleva?" valor={forma.id}
+            opciones={formas.map(f => ({ valor: f.id, texto: f.nombre, lado: soles(f.precio) }))}
+            onElegir={id => { setFormula(id); limpiar() }} />
           <div className="pasos-venta">
             {forma.partes.map((c, i) => (
               <button type="button" key={i} aria-pressed={paso === i} className={actual.platos[i] ? 'listo' : ''} onClick={() => setPaso(i)}>

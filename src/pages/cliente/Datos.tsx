@@ -2,11 +2,12 @@ import { useEffect, useState, type Dispatch, type FormEvent, type SetStateAction
 import { Navigate, useNavigate } from 'react-router-dom'
 import Marco from './Marco'
 import { TextoPrivacidad } from './Legal'
+import Desplegable from '../../components/Desplegable'
 import { Hoja, Icono } from '../../components/ui'
 import { Lineas, marcarEtapa } from './Inicio'
 import { accion, fijarCelular, useDB, useModo, useToken } from '../../lib/store'
 import { clienteDelDispositivo, menuDe, precioComida, premioDe, premioUsado, tituloMenu, valorPremio, type Comida } from '../../lib/reglas'
-import { fechaCorta, fechaLarga, hora12, soles } from '../../lib/fechas'
+import { aLas, fechaCorta, fechaLarga, soles } from '../../lib/fechas'
 
 export default function Datos({ carrito, setCarrito }: { carrito: Comida[]; setCarrito: Dispatch<SetStateAction<Comida[]>> }) {
   const db = useDB()
@@ -70,16 +71,10 @@ export default function Datos({ carrito, setCarrito }: { carrito: Comida[]; setC
         <h1>Último paso</h1>
         <fieldset>
           <legend>¿Dónde te lo dejamos?</legend>
-          {db.puntos.map(p => (
-            <div key={p.id} className="grupo-punto">
-              <small>{p.nombre} · llega a la {hora12(p.hora)}</small>
-              <div className="edificios">
-                {db.edificios.filter(x => x.puntoId === p.id && x.activo).map(x => (
-                  <button type="button" key={x.id} aria-pressed={edificioId === x.id} onClick={() => { setEdificio(x.id); empezo() }}>{x.nombre}</button>
-                ))}
-              </div>
-            </div>
-          ))}
+          <Desplegable titulo="Tu edificio" encabezado="¿En qué edificio estás?" vacio="Toca para elegir tu edificio" valor={edificioId || undefined}
+            opciones={db.puntos.flatMap(p => db.edificios.filter(x => x.puntoId === p.id && x.activo)
+              .map(x => ({ valor: x.id, texto: x.nombre, grupo: `${p.nombre} · llega ${aLas(p.hora)}` })))}
+            onElegir={id => { setEdificio(id); setError(''); empezo() }} />
         </fieldset>
         <fieldset>
           <legend>Tus datos</legend>
