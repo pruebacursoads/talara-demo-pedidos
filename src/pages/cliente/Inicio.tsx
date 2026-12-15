@@ -364,7 +364,7 @@ function SinMenu() {
     <Portada>
       <div className="portada-aviso">
         <b>{terminado ? 'Por hoy ya terminamos' : 'Estamos preparando el menú'}</b>
-        <p>{db.config.publicacionActiva ? `${elMenu} sale a las ${hora12(db.config.horaPublica)}` : `${elMenu} aparece aquí apenas esté listo.`}</p>
+        <p>{db.config.publicacionActiva ? `${elMenu} sale ${aLas(db.config.horaPublica)}` : `${elMenu} aparece aquí apenas esté listo.`}</p>
       </div>
       <button type="button" className="btn pri grande portada-cta" onClick={() => aviso('Listo. En la versión final te llega el aviso al celular apenas se publique.')}><Icono n="campana" /> Avisarme cuando salga</button>
     </Portada>

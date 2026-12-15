@@ -37,7 +37,7 @@ export default function Pedido() {
   const AHORA: Partial<Record<Estado, string>> = {
     reservado: `Reserva confirmada. Empezamos a cocinar a las ${hora12(db.config.horaCierre)}`,
     en_preparacion: 'Estamos preparando tu pedido.',
-    en_camino: `Va en camino a ${punto.nombre}. Llega cerca de la ${hora12(punto.hora)}`,
+    en_camino: `Va en camino a ${punto.nombre}. Llega ${aLas(punto.hora)}, aproximadamente.`,
     en_puerta: `¡Ya llegamos! Baja a recibirlo en ${lugar}.`,
     entregado: 'Entregado. ¡Buen provecho!',
   }
