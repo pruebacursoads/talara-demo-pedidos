@@ -451,8 +451,8 @@ legend { font: 800 19px var(--titulo); margin-bottom: 10px; padding: 0; }
 .caja > div { grid-column: 1 / -1; }
 .caja p { margin: 0; }
 .caja .ico { width: 30px; height: 30px; }
-.caja .btn.grande { grid-column: 2; grid-row: 2; width: auto; }
-.caja .btn.sec { grid-row: 2; justify-self: start; min-height: 56px; }
+.caja .btn.grande { grid-column: 2; width: auto; }
+.caja .btn.sec { justify-self: start; min-height: 56px; }
 @media (min-width: 900px) { .caja { bottom: 12px; } }
 
 .rejilla-stock { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 20px; margin-bottom: 12px; }
@@ -614,7 +614,8 @@ th { font-size: 12.5px; color: var(--tenue); }
 .cal-rejilla .dia:disabled { opacity: 0.35; cursor: default; background: transparent; border-color: transparent; }
 .leyenda { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; font-size: 13px; }
 .leyenda i { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); display: inline-block; }
-.cal-dia { margin: 18px 0 6px; text-transform: capitalize; }
+.cal-dia { margin: 18px 0 6px; }
+.cal-dia::first-letter { text-transform: uppercase; }
 
 /* Venta en vehículo: pendientes y cantidad */
 .pendientes ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }

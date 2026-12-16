@@ -219,7 +219,7 @@ function Calendario() {
 
   const nota = !menu ? 'Todavía no tiene menú. Elige los platos y toca “Programar menú”.'
     : !futuro ? 'Es el menú que se vende ahora. Aquí también puedes ajustar sus porciones.'
-      : db.config.publicacionActiva ? `Programado: los clientes lo verán la tarde anterior, a las ${hora12(db.config.horaPublica)}.` : 'Programado: los clientes lo verán cuando termine la venta del día anterior.'
+      : db.config.publicacionActiva ? `Programado: los clientes lo verán la tarde anterior, a las ${hora12(db.config.horaPublica)}` : 'Programado: los clientes lo verán cuando termine la venta del día anterior.'
 
   return (
     <>

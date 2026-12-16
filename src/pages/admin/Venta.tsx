@@ -142,7 +142,7 @@ export default function Venta() {
           </div>
         )}
         <button className="btn sec" disabled={!lista} onClick={() => { setVenta(v => [...v, ...copias]); limpiar() }}><Icono n="mas" /> Otro menú</button>
-        <button className="btn pri grande" disabled={!todas.length || (empezada && !lista)} onClick={cobrar}>Cobrar {todas.length > 1 ? `${todas.length} menús · ` : ''}{soles(total)}</button>
+        <button className="btn pri grande" disabled={!todas.length || (empezada && !lista)} onClick={cobrar}>Cobrar {soles(total)}</button>
       </div>
     </>
   )
