@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from 'react'
 import { Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { Hoja, Icono, Logo, type IconoNombre } from '../../components/ui'
-import { entrarEquipo, faltaEnServidor, salirEquipo, useDB, useEquipo, useModo } from '../../lib/store'
+import { ejecutar, entrarEquipo, faltaEnServidor, salirEquipo, useDB, useEquipo, useModo } from '../../lib/store'
 import { fechaLarga, hora12 } from '../../lib/fechas'
 import type { Perfil } from '../../lib/types'
+import { simular } from '../../lib/reloj'
 import { Cocina, Hoy, Pedidos } from './Operacion'
 import Venta from './Venta'
 import MenuDia from './MenuDia'
@@ -104,7 +105,7 @@ export default function Intranet() {
       </nav>
       <div className="intra-cuerpo">
         <header className="intra-cab">
-          <div><b>Atención: {fechaLarga(db.fecha)}</b><small><span className={`punto ${db.momento}`} /> {MOMENTOS[db.momento]}{db.momento === 'abierto' ? ` · cierran ${hora12(db.config.horaCierre)}` : ''}{db.simulado ? ' · simulado' : ''}</small></div>
+          <div><b>Atención: {fechaLarga(db.fecha)}</b><small><span className={`punto ${db.momento}`} /> {MOMENTOS[db.momento]}{db.momento === 'abierto' ? ` · cierran ${hora12(db.config.horaCierre)}` : ''}{db.simulado ? ' · simulado' : ''}</small>{db.simulado && <button type="button" className="btn enlace chico" onClick={() => ejecutar(d => simular(d, 'auto'))}>Volver a automático</button>}</div>
           <button className="btn sec chico" aria-label={`Salir (${quien})`} onClick={salir}><Icono n="salir" t={16} /> <span>{quien}</span></button>
         </header>
         <main>
