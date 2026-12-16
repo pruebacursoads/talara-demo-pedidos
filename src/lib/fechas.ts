@@ -33,6 +33,8 @@ export const fechaLarga = (s: string) => {
   const d = aFecha(s)
   return `${DIAS[d.getDay()]} ${d.getDate()} de ${MESES[d.getMonth()]}`
 }
+/** "diciembre 2026" a partir de cualquier fecha de ese mes. */
+export const mesAnio = (s: string) => `${MESES[Number(s.slice(5, 7)) - 1]} ${s.slice(0, 4)}`
 export const fechaCorta = (s: string) => `${diaSemana(s).slice(0, 3)} ${s.slice(8)}/${s.slice(5, 7)}`
 /** "hoy" o "mañana" cuando toca; si no, "el lunes". */
 export const cuando = (s: string) => {

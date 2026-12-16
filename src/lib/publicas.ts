@@ -31,7 +31,7 @@ export const PUBLICAS: { [K in keyof Publicas]: (db: DB, token: string, ...args:
   }),
   registrarReclamo: (db, _token, r) => registrarReclamo(db, {
     tipo: r.tipo === 'Queja' ? 'Queja' : 'Reclamo', nombre: corto(r.nombre, 80), documento: corto(r.documento, 20),
-    contacto: corto(r.contacto, 80), pedido: corto(r.pedido, 12), detalle: corto(r.detalle, 1000), solicita: corto(r.solicita, 500),
+    contacto: corto(r.contacto, 80), pedido: corto(r.pedido, 40), detalle: corto(r.detalle, 1000), solicita: corto(r.solicita, 500),
   }),
   anular: (db, token, pedidoId) => {
     exigirSuyo(db, token, pedidoId)
@@ -53,6 +53,7 @@ export function vistaPublica(db: DB, token: string, celular = ''): DB {
   const conPremio = new Set(premios.map(p => p.id))
   return {
     ...db,
+    config: { ...db.config, usuarios: [] }, // los celulares del equipo no salen en la web pública
     pedidos,
     tickets: db.tickets.flatMap(t => (mios.has(t.pedidoId) ? [t] : t.premioId && conPremio.has(t.premioId) ? [{ ...t, pedidoId: 0, lineas: [] }] : [])),
     clientes: yo ? [yo] : [],

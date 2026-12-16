@@ -21,6 +21,7 @@ export default function Datos({ carrito, setCarrito }: { carrito: Comida[]; setC
   const [acepta, setAcepta] = useState(false)
   const [promos, setPromos] = useState(cliente?.aceptaMarketing ?? false)
   const [premio, setPremio] = useState(true)
+  const [pago, setPago] = useState('')
   const [error, setError] = useState('')
   const [listo, setListo] = useState('')
   const [leer, setLeer] = useState(false)
@@ -45,6 +46,9 @@ export default function Datos({ carrito, setCarrito }: { carrito: Comida[]; setC
   const usaPremio = premio && saldo > 0 && gratis > 0 && celular === cliente?.celular
   const total = carrito.reduce((s, c) => s + precioComida(db, c), 0) - descuentoRegalo - (usaPremio ? gratis : 0)
   const edificio = db.edificios.find(e => e.id === edificioId)
+  // Si el negocio cambió la lista mientras tanto, se vuelve a la primera forma.
+  const formas = db.config.formasPago
+  const pagoSel = formas.includes(pago) ? pago : formas[0] ?? ''
   const empezo = () => marcarEtapa('inicio_datos')
 
   const confirmar = async (e: FormEvent) => {
@@ -55,7 +59,7 @@ export default function Datos({ carrito, setCarrito }: { carrito: Comida[]; setC
     setEnviando(true)
     const r = await accion('registrarPedido', {
       origen: 'web', comidas: carrito, edificioId, puntoId: edificio.puntoId, nombre, celular,
-      observaciones: obs, dispositivo: token, usarPremio: usaPremio, aceptaMarketing: promos,
+      observaciones: obs, dispositivo: token, usarPremio: usaPremio, aceptaMarketing: promos, pago: pagoSel,
     })
     setEnviando(false)
     if (!r.ok) return setError(r.error)
@@ -102,6 +106,10 @@ export default function Datos({ carrito, setCarrito }: { carrito: Comida[]; setC
           {proximo && <p className="nota">Este número tiene un premio que empieza el {fechaLarga(proximo.desde)}.</p>}
           {saldo > 0 && gratis > 0 && (
             <label className="casilla-linea premio"><input type="checkbox" checked={premio} onChange={e => setPremio(e.target.checked)} /> Usar mi menú gratis (− {soles(gratis)})</label>
+          )}
+          {formas.length > 0 && (
+            <Desplegable titulo="¿Cómo vas a pagar al recibir?" encabezado="¿Cómo vas a pagar?" valor={pagoSel} onElegir={setPago}
+              opciones={formas.map(f => ({ valor: f, texto: f }))} />
           )}
           <div className="total"><span>Total a pagar al recibir</span><b>{soles(total)}</b></div>
         </fieldset>

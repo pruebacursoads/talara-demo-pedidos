@@ -1,13 +1,17 @@
-// Publicar el menú del día y ajustar el stock: la tarea diaria del negocio.
+// Publicar el menú del día y ajustar el stock: la tarea diaria del negocio. El calendario sirve para programar
+// de una vez los menús de todo el mes (día por día o repitiendo uno en un rango de fechas).
 // Solo se ve lo que está en el menú; el resto de la carta se busca cuando hace falta.
 import { useState } from 'react'
 import Desplegable from '../../components/Desplegable'
 import Foto from '../../components/Foto'
-import { Icono, useAviso } from '../../components/ui'
+import { Hoja, Icono, useAviso } from '../../components/ui'
 import Selector from './Selector'
 import { ejecutar, useDB } from '../../lib/store'
-import { agregarAlMenu, ajustarStock, categoriaDe, categorias, disponible, menuAnterior, menuDe, platosDeMenu, platosDeParte, publicarMenu, quitarDelMenu, textoForma, textoPartes, tituloMenu } from '../../lib/reglas'
-import { diaSemana, fechaCorta, fechaLarga, hora12, siguienteHabil, soles } from '../../lib/fechas'
+import {
+  agregarAlMenu, ajustarStock, categoriaDe, categorias, copiarMenu, diasHabiles, disponible, fechaEnCurso, menuAnterior, menuDe, platosDeMenu, platosDeParte,
+  publicarMenu, quitarDelMenu, quitarMenu, textoForma, textoPartes, tituloMenu,
+} from '../../lib/reglas'
+import { diaSemana, esHabil, fechaCorta, fechaLarga, hora12, iso, mesAnio, siguienteHabil, soles } from '../../lib/fechas'
 import type { DB, Menu, Plato } from '../../lib/types'
 
 const textoGrupo = (db: DB, m: Menu) => {
@@ -64,7 +68,7 @@ export default function MenuDia() {
   const siguiente = siguienteHabil(db.fecha)
   const terminado = db.momento === 'cerrado'
   // Cuando la venta del día ya terminó, lo que toca es el siguiente.
-  const [elegida, setPestana] = useState<'actual' | 'nuevo' | ''>('')
+  const [elegida, setPestana] = useState<'actual' | 'nuevo' | 'calendario' | ''>('')
   const pestana = elegida || (terminado ? 'nuevo' : 'actual')
   const fecha = pestana === 'actual' ? db.fecha : siguiente
   const menu = menuDe(db, fecha)
@@ -75,13 +79,18 @@ export default function MenuDia() {
   return (
     <>
       <h1>Menú del día</h1>
-      <p className="guia">Aquí eliges <b>qué platos se venden cada día</b> y cuántas porciones hay de cada uno.</p>
+      <p className="guia">Aquí eliges <b>qué platos se venden cada día</b> y cuántas porciones hay de cada uno. Con el <b>Calendario</b> programas los menús de todo el mes.</p>
       <div className="modo dias">
-        <button aria-pressed={pestana === 'actual'} onClick={() => setPestana('actual')}><b>{diaSemana(db.fecha)}</b><small>{terminado ? 'ya se vendió' : menu || pestana === 'nuevo' ? 'en venta' : 'por publicar'}</small></button>
+        <button aria-pressed={pestana === 'actual'} onClick={() => setPestana('actual')}><b>{diaSemana(db.fecha)}</b><small>{terminado ? 'ya se vendió' : menuDe(db, db.fecha) ? 'en venta' : 'por publicar'}</small></button>
         <button aria-pressed={pestana === 'nuevo'} onClick={() => setPestana('nuevo')}><b>{diaSemana(siguiente)}</b><small>el siguiente</small></button>
+        <button aria-pressed={pestana === 'calendario'} onClick={() => setPestana('calendario')}><b>Calendario</b><small>programar días</small></button>
       </div>
-      <p className={`nota ${menu ? 'ok' : ''}`}>{estado}</p>
-      {menu ? <Publicado key={menu.id} menu={menu} /> : <Nuevo key={fecha} fecha={fecha} />}
+      {pestana === 'calendario' ? <Calendario /> : (
+        <>
+          <p className={`nota ${menu ? 'ok' : ''}`}>{estado}</p>
+          {menu ? <Publicado key={menu.id} menu={menu} /> : <Nuevo key={fecha} fecha={fecha} />}
+        </>
+      )}
     </>
   )
 }
@@ -143,6 +152,7 @@ function Publicado({ menu }: { menu: Menu }) {
 function Nuevo({ fecha }: { fecha: string }) {
   const db = useDB()
   const aviso = useAviso()
+  const programar = fecha > siguienteHabil(db.fecha) // un día más allá del siguiente: se programa, no se publica
   const base = menuAnterior(db, fecha)
   // Se parte del menú anterior: casi siempre solo cambian uno o dos platos.
   const [stock, setStock] = useState<Record<number, number>>(() => Object.fromEntries(base ? platosDeMenu(db, base.id).map(x => [x.plato.id, x.mp.inicial ?? x.mp.stock]) : []))
@@ -153,12 +163,13 @@ function Nuevo({ fecha }: { fecha: string }) {
   const poner = (platos: Pick<Plato, 'id'>[], n: number) => setStock(s => ({ ...s, ...Object.fromEntries(platos.map(p => [p.id, n])) }))
   const publicar = () => {
     const r = ejecutar(d => publicarMenu(d, fecha, elegidos.map(p => ({ platoId: p.id, stock: stock[p.id] }))))
-    aviso(r.ok ? `Menú del ${fechaLarga(fecha)} publicado.` : r.error, r.ok ? 'ok' : 'mal')
+    aviso(r.ok ? `Menú del ${fechaLarga(fecha)} ${programar ? 'programado' : 'publicado'}.` : r.error, r.ok ? 'ok' : 'mal')
   }
   return (
     <section className="tarjeta">
       <h2>{fechaLarga(fecha)} <small>{elegidos.length} platos</small></h2>
-      <p className="tenue">Viene copiado del menú anterior: cambia lo que haga falta y publica.{db.config.repetirMenu ? ' Si no lo haces, esta copia sale sola.' : ''}</p>
+      <p className="tenue">{elegidos.length ? 'Viene copiado del menú anterior: cambia lo que haga falta y' : 'Agrega los platos de cada sección y'} {programar ? 'prográmalo' : 'publica'}.{db.config.repetirMenu && !programar && elegidos.length ? ' Si no lo haces, esta copia sale sola.' : ''}</p>
+      {elegidos.length > 0 && <button type="button" className="btn enlace chico" onClick={() => setStock({})}>Empezar de cero</button>}
       <SeOfrece partes={new Set(elegidos.map(p => p.categoriaId))} />
       <Pestanas valor={parte} onCambiar={setParte} cuenta={id => elegidos.filter(p => p.categoriaId === id).length} />
       <div className="rejilla-stock">
@@ -173,11 +184,112 @@ function Nuevo({ fecha }: { fecha: string }) {
       </div>
       {!filas.length && <p className="vacio">Nada de esta parte todavía.</p>}
       <button type="button" className="btn sec grande agregar-seccion" onClick={() => setBuscar(true)}><Icono n="mas" /> Agregar {categoriaDe(db, parte)?.nombre.toLowerCase()}</button>
-      <button className="btn pri grande" onClick={publicar}>Publicar menú · {elegidos.length} platos</button>
+      <button className="btn pri grande" onClick={publicar}>{programar ? 'Programar' : 'Publicar'} menú · {elegidos.length} platos</button>
       {buscar && (
         <Selector categoriaId={parte} elegidos={elegidos.map(p => p.id)} onCerrar={() => setBuscar(false)}
           onAlternar={(platos, quitar) => poner(platos, quitar ? 0 : 10)} />
       )}
     </section>
+  )
+}
+
+/* ---------- Calendario: programar los menús de todo el mes ---------- */
+const CABECERA = ['L', 'M', 'M', 'J', 'V', 'S', 'D']
+const finDeMes = (fecha: string) => iso(new Date(Number(fecha.slice(0, 4)), Number(fecha.slice(5, 7)), 0))
+
+function Calendario() {
+  const db = useDB()
+  const aviso = useAviso()
+  const primerLibre = () => {
+    let f = fechaEnCurso(db)
+    for (let i = 0; i < 40 && menuDe(db, f); i++) f = siguienteHabil(f)
+    return f
+  }
+  const [elegida, setElegida] = useState(primerLibre)
+  const [mes, setMes] = useState(() => elegida.slice(0, 7))
+  const [copiando, setCopiando] = useState(false)
+  const [y, m] = mes.split('-').map(Number)
+  const vacias = (new Date(y, m - 1, 1).getDay() + 6) % 7
+  const celdas = [...Array<null>(vacias).fill(null), ...Array.from({ length: new Date(y, m, 0).getDate() }, (_, i) => iso(new Date(y, m - 1, i + 1)))]
+  const porProgramar = celdas.filter((f): f is string => !!f && esHabil(f) && f >= db.fecha)
+  const programados = porProgramar.filter(f => menuDe(db, f)).length
+  const irAlMes = (paso: number) => setMes(iso(new Date(y, m - 1 + paso, 1)).slice(0, 7))
+  const menu = menuDe(db, elegida)
+  const futuro = elegida > db.fecha
+
+  const nota = !menu ? 'Todavía no tiene menú. Elige los platos y toca “Programar menú”.'
+    : !futuro ? 'Es el menú que se vende ahora. Aquí también puedes ajustar sus porciones.'
+      : db.config.publicacionActiva ? `Programado: los clientes lo verán la tarde anterior, a las ${hora12(db.config.horaPublica)}.` : 'Programado: los clientes lo verán cuando termine la venta del día anterior.'
+
+  return (
+    <>
+      <section className="tarjeta calendario">
+        <div className="cal-cab">
+          <button type="button" className="ico" aria-label="Mes anterior" onClick={() => irAlMes(-1)}><Icono n="atras" /></button>
+          <h2>{mesAnio(`${mes}-01`)}</h2>
+          <button type="button" className="ico adelante" aria-label="Mes siguiente" onClick={() => irAlMes(1)}><Icono n="atras" /></button>
+        </div>
+        <p className="tenue">{porProgramar.length ? `${programados} de ${porProgramar.length} días de atención con menú.` : 'Este mes ya pasó.'} Toca un día para armar su menú.</p>
+        <div className="cal-rejilla">
+          {CABECERA.map((d, i) => <b key={i} aria-hidden="true">{d}</b>)}
+          {celdas.map((f, i) => {
+            if (!f) return <span key={`v${i}`} />
+            const m2 = menuDe(db, f)
+            const libre = esHabil(f) && f >= db.fecha
+            return (
+              <button type="button" key={f} className={`dia ${m2 ? 'con' : ''} ${f === db.fecha ? 'hoy' : ''}`} disabled={!libre} aria-pressed={f === elegida}
+                aria-label={`${fechaLarga(f)}${m2 ? ', con menú' : libre ? ', sin menú' : ''}`} onClick={() => setElegida(f)}>
+                <b>{Number(f.slice(8))}</b>
+                {m2 && <i aria-hidden="true" />}
+              </button>
+            )
+          })}
+        </div>
+        <p className="tenue leyenda"><i /> con menú programado</p>
+      </section>
+
+      <h2 className="cal-dia">{fechaLarga(elegida)}</h2>
+      <p className={`nota ${menu ? 'ok' : ''}`}>{nota}</p>
+      {menu ? <Publicado key={menu.id} menu={menu} /> : <Nuevo key={elegida} fecha={elegida} />}
+      {menu && (
+        <div className="acciones">
+          <button type="button" className="btn sec" onClick={() => setCopiando(true)}><Icono n="copiar" /> Copiar a otros días</button>
+          {futuro && (
+            <button type="button" className="btn enlace" onClick={() => {
+              const r = ejecutar(d => quitarMenu(d, elegida))
+              aviso(r.ok ? `Se quitó el menú del ${fechaLarga(elegida)}.` : r.error, r.ok ? 'ok' : 'mal')
+            }}>Quitar el menú de este día</button>
+          )}
+        </div>
+      )}
+      {copiando && menu && <Copiar de={elegida} onCerrar={() => setCopiando(false)} />}
+    </>
+  )
+}
+
+function Copiar({ de, onCerrar }: { de: string; onCerrar: () => void }) {
+  const db = useDB()
+  const aviso = useAviso()
+  const inicio = siguienteHabil(de)
+  const [desde, setDesde] = useState(inicio)
+  const [hasta, setHasta] = useState(finDeMes(inicio))
+  const [reemplazar, setReemplazar] = useState(false)
+  const dias = hasta >= desde ? diasHabiles(desde, hasta).filter(f => f !== de && f >= db.fecha) : []
+  const copiar = () => {
+    const r = ejecutar(d => copiarMenu(d, de, desde, hasta, reemplazar))
+    if (!r.ok) return aviso(r.error, 'mal')
+    const { creados, cambiados, saltados } = r.valor
+    aviso(`Listo: ${creados} ${creados === 1 ? 'día programado' : 'días programados'}${cambiados ? `, ${cambiados} cambiados` : ''}${saltados ? `, ${saltados} ya tenían menú y no se tocaron` : ''}.`)
+    onCerrar()
+  }
+  return (
+    <Hoja titulo="Copiar este menú a otros días" onCerrar={onCerrar}>
+      <p>Se repite el menú del {fechaLarga(de)}, con sus porciones, en los días de atención (lunes a viernes) del rango que elijas.</p>
+      <label className="campo">Desde<input type="date" value={desde} min={db.fecha} onChange={e => e.target.value && setDesde(e.target.value)} /></label>
+      <label className="campo">Hasta<input type="date" value={hasta} min={desde} onChange={e => e.target.value && setHasta(e.target.value)} /></label>
+      <label className="casilla-linea"><input type="checkbox" checked={reemplazar} onChange={e => setReemplazar(e.target.checked)} /> Cambiar también los días que ya tienen menú</label>
+      <p className="nota">{dias.length ? `Se programan hasta ${dias.length} ${dias.length === 1 ? 'día' : 'días'}. Lo que ya se está vendiendo no se toca.` : 'No hay días de atención por programar en ese rango.'}</p>
+      <button type="button" className="btn pri grande" disabled={!dias.length} onClick={copiar}>Copiar a {dias.length} {dias.length === 1 ? 'día' : 'días'}</button>
+    </Hoja>
   )
 }

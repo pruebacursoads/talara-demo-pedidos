@@ -7,17 +7,18 @@ import { Hoja, Icono, useAviso } from '../../components/ui'
 import Ticket80 from '../../components/Ticket80'
 import { ejecutar, useDB } from '../../lib/store'
 import {
-  anular, anularTicket, avanzar, cambiarMomento, categorias, disponible, lugarDe, menuDe, platosDeMenu, platosDeParte, SIGUIENTE, textoLineas,
+  anular, anularTicket, avanzar, cambiarMomento, categorias, disponible, lugarDe, menuDe, numeroPedido, platosDeMenu, platosDeParte, porImprimir, SIGUIENTE, textoLineas,
 } from '../../lib/reglas'
 import { diaHabilAnterior, fechaCorta, fechaLarga, hora12, horaDe, siguienteHabil, soles } from '../../lib/fechas'
 import { restarMinutos } from '../../lib/reloj'
 import type { DB, Estado, Pedido } from '../../lib/types'
 import { useImprimir } from './useImprimir'
 
-export const NOMBRES: Record<Estado, string> = { reservado: 'Reservado', en_preparacion: 'En cocina', en_camino: 'En camino', en_puerta: 'En el edificio', entregado: 'Entregado', anulado: 'Anulado' }
-const ACCION: Partial<Record<Estado, string>> = { reservado: 'Pasar a cocina', en_preparacion: 'Salió a reparto', en_camino: 'Llegó al edificio', en_puerta: 'Marcar entregado' }
+export const NOMBRES: Record<Estado, string> = { reservado: 'Reservado', en_preparacion: 'En cocina', en_camino: 'En camino', en_puerta: 'Llegó a destino', entregado: 'Entregado', anulado: 'Anulado' }
+const ACCION: Partial<Record<Estado, string>> = { reservado: 'Pasar a cocina', en_preparacion: 'Marcar en camino', en_camino: 'Marcar llegó a destino', en_puerta: 'Marcar entregado' }
 export const Chip = ({ e }: { e: Estado }) => <span className={`chip ${e}`}>{NOMBRES[e]}</span>
 
+const c0 = (db: DB) => db.config.usuarios.find(u => u.perfil === 'Administrador')
 const delDia = (db: DB) => db.pedidos.filter(p => p.fecha === db.fecha)
 const ticketsDe = (db: DB, p: Pedido) => db.tickets.filter(t => t.pedidoId === p.id)
 export const resumenPedido = (db: DB, p: Pedido) =>
@@ -30,7 +31,8 @@ export function Hoy() {
   const tickets = db.tickets.filter(t => t.fecha === db.fecha && !t.anulado)
   const venta = vivos.reduce((s, p) => s + p.total, 0)
   const porEntregar = vivos.filter(p => p.estado !== 'entregado').length
-  const sinImprimir = tickets.filter(t => !t.impresiones).length
+  const sinImprimir = db.tickets.filter(t => t.fecha === db.fecha && porImprimir(t)).length
+  const admin = c0(db)
   const menu = menuDe(db, db.fecha)
   const c = db.config
 
@@ -41,8 +43,8 @@ export function Hoy() {
     { hora: `${fechaCorta(diaHabilAnterior(db.fecha))}${c.publicacionActiva ? ` · ${hora12(c.horaPublica)}` : ''}${solo(c.repetirMenu)}`, que: 'El menú sale en la web', hecho: db.momento !== 'previo', a: 'menu' },
     { hora: `${hora12(c.horaCierre)}${solo(c.cierreAuto)}`, que: 'Cierran las reservas y los pedidos pasan a cocina', hecho: cerradas, a: 'pedidos' },
     { hora: `${hora12(c.horaCierre)} · lo haces tú`, que: sinImprimir ? `Imprimir ${sinImprimir} tickets` : 'Tickets impresos', hecho: !sinImprimir, a: 'impresion' },
-    ...db.puntos.map(p => ({ hora: `${hora12(restarMinutos(p.hora, c.minutosSalida))}${solo(c.salidaAuto)}`, que: `Aviso “En camino” a ${p.nombre}`, hecho: cerradas && enPunto(p.id).every(x => x.estado !== 'reservado' && x.estado !== 'en_preparacion'), a: 'reparto' })),
-    ...db.puntos.map(p => ({ hora: `${hora12(p.hora)} · lo haces tú`, que: `Entregar y cobrar en ${p.nombre}`, hecho: cerradas && enPunto(p.id).every(x => x.estado === 'entregado'), a: 'reparto' })),
+    ...db.puntos.map(p => ({ hora: `${hora12(restarMinutos(p.hora, c.minutosSalida))}${solo(c.salidaAuto)}`, que: `El cliente ve “En camino” (${p.nombre})`, hecho: cerradas && enPunto(p.id).every(x => x.estado !== 'reservado' && x.estado !== 'en_preparacion'), a: 'pedidos' })),
+    ...db.puntos.map(p => ({ hora: `${hora12(p.hora)}${c.llegadaAuto ? ' · “Llegó a tu destino” sale solo' : ''} · cobras tú`, que: `Entregar y cobrar en ${p.nombre}`, hecho: cerradas && enPunto(p.id).every(x => x.estado === 'entregado'), a: 'pedidos' })),
     { hora: `${hora12(c.vehiculoHasta)}${solo(c.cierreAuto)}`, que: 'Termina la venta del día', hecho: db.momento === 'cerrado', a: '' },
   ]
   const siguiente = agenda.findIndex(x => !x.hecho)
@@ -97,7 +99,7 @@ export function Hoy() {
         <ul className="alertas">
           {db.alertas.slice(0, 6).map(a => <li key={a.id} className={`al-${a.tipo}`}><small>{horaDe(a.at)}</small> {a.texto}</li>)}
         </ul>
-        <p className="tenue">En la versión final estos avisos llegan como notificación al celular de las administradoras, sin costo.</p>
+        <p className="tenue">En la versión final estos avisos llegan como notificación al celular del administrador{admin ? ` (${admin.celular})` : ''}, sin costo.</p>
       </section>
     </>
   )
@@ -112,7 +114,7 @@ export function Pedidos() {
   const q = busca.trim().toLowerCase()
   const base = delDia(db)
     .filter(p => !edificio || p.edificioId === edificio)
-    .filter(p => !q || `${p.codigo} ${p.nombre} ${p.celular ?? ''}`.toLowerCase().includes(q))
+    .filter(p => !q || `${p.numero} ${p.nombre} ${p.celular ?? ''}`.toLowerCase().includes(q))
   const lista = base.filter(p => !estado || p.estado === estado)
   const sel = db.pedidos.find(p => p.id === abierto)
 
@@ -120,7 +122,7 @@ export function Pedidos() {
     <>
       <h1>Pedidos <small>{lista.length}</small></h1>
       <div className="filtros">
-        <input type="search" value={busca} onChange={e => setBusca(e.target.value)} placeholder="Buscar código, nombre o celular" aria-label="Buscar pedido" />
+        <input type="search" value={busca} onChange={e => setBusca(e.target.value)} placeholder="Buscar N.° de pedido, nombre o celular" aria-label="Buscar pedido" />
       </div>
       <div className="dos-filtros">
         <Desplegable clase="chico" titulo="Edificio" valor={edificio} onElegir={setEdificio}
@@ -133,7 +135,7 @@ export function Pedidos() {
         {lista.map(p => (
           <li key={p.id}>
             <button onClick={() => setAbierto(p.id)}>
-              <span className="f-codigo">{p.codigo}</span>
+              <span className="f-codigo">N.° {p.numero}</span>
               <span className="f-quien"><b>{p.nombre}</b><small>{resumenPedido(db, p)}</small></span>
               <span className="f-lugar">{p.origen === 'vehiculo' ? 'Vehículo' : lugarDe(db, p).texto}</span>
               <Chip e={p.estado} />
@@ -156,32 +158,35 @@ function Detalle({ p, onCerrar }: { p: Pedido; onCerrar: () => void }) {
   const sig = p.origen === 'web' ? SIGUIENTE[p.estado] : undefined
   const tickets = ticketsDe(db, p)
   const vigentes = tickets.filter(t => !t.anulado)
+  const anuladosSinImprimir = tickets.filter(t => t.anulado && !t.anulacionImpresa)
   const decir = (r: { ok: boolean; error?: string }, bien: string) => aviso(r.ok ? bien : r.error!, r.ok ? 'ok' : 'mal')
   return (
-    <Hoja titulo={`${p.codigo} · ${p.nombre}`} onCerrar={onCerrar}>
+    <Hoja titulo={`Pedido ${numeroPedido(p)} · ${p.nombre}`} onCerrar={onCerrar}>
       <p><Chip e={p.estado} /> {p.origen === 'vehiculo' ? 'Venta en vehículo' : `${lugarDe(db, p).texto} · ${hora12(lugarDe(db, p).punto.hora)}`}</p>
       {p.celular && <p><a className="enlace-tel" href={`tel:${p.celular}`}><Icono n="tel" t={16} /> {p.celular}</a></p>}
+      {p.pago && <p className="tenue">Pagará con: {p.pago}</p>}
       <div className="tickets">
         {tickets.map(t => (
           <div key={t.id} className={t.anulado ? 'ticket-anulado' : ''}>
             <Ticket80 t={t} />
             {sig && !t.anulado && vigentes.length > 1 && (
-              <button className="btn enlace chico" onClick={() => decir(ejecutar(d => anularTicket(d, t.id, 'negocio', motivo || 'Sin motivo')), `Ticket ${t.numero} anulado y stock liberado.`)}>Anular solo el N.° {t.numero}</button>
+              <button className="btn enlace chico" onClick={() => decir(ejecutar(d => anularTicket(d, t.id, 'negocio', motivo || 'Sin motivo')), `Ticket ${t.numero} anulado y stock liberado. Su ticket ANULADO queda en Impresión.`)}>Anular ticket N.° {t.numero}</button>
             )}
           </div>
         ))}
       </div>
       {p.motivo && <p className="tenue">Motivo de anulación: {p.motivo}</p>}
-      {p.estado !== 'anulado' && (
+      {(p.estado !== 'anulado' || anuladosSinImprimir.length > 0) && (
         <div className="acciones">
-          {sig && <button className="btn pri" onClick={() => decir(ejecutar(d => avanzar(d, p.id, sig)), `${p.codigo}: ${NOMBRES[sig]}.`)}>{ACCION[p.estado]}</button>}
-          <button className="btn sec" onClick={() => imprimirTickets(vigentes)}><Icono n="impresora" /> Imprimir</button>
+          {sig && <button className="btn pri" onClick={() => decir(ejecutar(d => avanzar(d, p.id, sig)), `Pedido ${numeroPedido(p)}: ${NOMBRES[sig]}.`)}>{ACCION[p.estado]}</button>}
+          {vigentes.length > 0 && <button className="btn sec" onClick={() => imprimirTickets(vigentes)}><Icono n="impresora" /> Imprimir</button>}
+          {anuladosSinImprimir.length > 0 && <button className="btn sec" onClick={() => imprimirTickets(anuladosSinImprimir)}><Icono n="impresora" /> Imprimir ANULADOS ({anuladosSinImprimir.length})</button>}
         </div>
       )}
       {sig && (
-        <form className="anular" onSubmit={e => { e.preventDefault(); decir(ejecutar(d => anular(d, p.id, 'negocio', motivo || 'Sin motivo')), 'Pedido anulado y stock liberado.') }}>
+        <form className="anular" onSubmit={e => { e.preventDefault(); decir(ejecutar(d => anular(d, p.id, 'negocio', motivo || 'Sin motivo')), 'Pedido anulado y stock liberado. Sus tickets ANULADOS quedan en Impresión.') }}>
           <input value={motivo} onChange={e => setMotivo(e.target.value)} placeholder="Motivo de la anulación" aria-label="Motivo de la anulación" />
-          <button className="btn peligro">Anular todo</button>
+          <button className="btn peligro">Anular todo el pedido</button>
         </form>
       )}
       {zona}

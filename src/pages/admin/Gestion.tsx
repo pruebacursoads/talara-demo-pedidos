@@ -5,22 +5,23 @@ import Desplegable from '../../components/Desplegable'
 import { Icono, useAviso } from '../../components/ui'
 import Ticket80 from '../../components/Ticket80'
 import { ejecutar, useDB } from '../../lib/store'
-import { crearEdificio, crearPunto, lugarDe } from '../../lib/reglas'
+import { crearEdificio, crearPunto, lugarDe, numeroPedido, porImprimir } from '../../lib/reglas'
 import { fechaCorta, hora12, horaDe, soles } from '../../lib/fechas'
-import type { Config } from '../../lib/types'
+import type { Config, Perfil } from '../../lib/types'
 import { useImprimir } from './useImprimir'
 
 export function Impresion() {
   const db = useDB()
   const { imprimirTickets, zona } = useImprimir()
   const [ver, setVer] = useState(0)
-  const tickets = db.tickets.filter(t => t.fecha === db.fecha && !t.anulado)
-  const pendientes = tickets.filter(t => !t.impresiones)
+  // Un ticket anulado también se imprime: sale igual, con la palabra ANULADO.
+  const tickets = db.tickets.filter(t => t.fecha === db.fecha)
+  const pendientes = tickets.filter(porImprimir)
   const elegido = tickets.find(t => t.id === ver) ?? pendientes[0] ?? tickets[0]
   return (
     <>
       <h1>Impresión</h1>
-      <p className="nota">Impresora de tickets REDPOS RED-E803B (80 mm) en modo de prueba: aquí se abre el diálogo de impresión del navegador. En la versión final cada ticket sale solo al confirmarse la reserva.</p>
+      <p className="nota">Impresora de tickets REDPOS RED-E803B (80 mm) en modo de prueba: aquí se abre el diálogo de impresión del navegador. En la versión final cada ticket sale solo al confirmarse la reserva, y si se anula un ticket o todo el pedido sale otro que dice ANULADO.</p>
       <div className="acciones">
         <button className="btn pri" disabled={!pendientes.length} onClick={() => imprimirTickets(pendientes)}><Icono n="impresora" /> Imprimir pendientes ({pendientes.length})</button>
         <button className="btn sec" disabled={!tickets.length} onClick={() => imprimirTickets(tickets)}>Reimprimir todos ({tickets.length})</button>
@@ -32,9 +33,11 @@ export function Impresion() {
             return (
               <li key={t.id}>
                 <button aria-pressed={elegido?.id === t.id} onClick={() => setVer(t.id)}>
-                  <span className="f-codigo">N.° {t.numero}</span>
-                  <span className="f-quien"><b>{p.nombre}</b><small>{lugarDe(db, p).texto}</small></span>
-                  <span className={`chip ${t.impresiones ? 'entregado' : 'reservado'}`}>{t.impresiones ? `Impreso ×${t.impresiones}` : 'Pendiente'}</span>
+                  <span className="f-codigo">Ticket N.° {t.numero}</span>
+                  <span className="f-quien"><b>{p.nombre}</b><small>Pedido {numeroPedido(p)} · {lugarDe(db, p).texto}</small></span>
+                  {t.anulado
+                    ? <span className={`chip ${t.anulacionImpresa ? 'anulado' : 'reservado'}`}>{t.anulacionImpresa ? 'ANULADO impreso' : 'ANULADO pendiente'}</span>
+                    : <span className={`chip ${t.impresiones ? 'entregado' : 'reservado'}`}>{t.impresiones ? `Impreso ×${t.impresiones}` : 'Pendiente'}</span>}
                 </button>
               </li>
             )
@@ -58,15 +61,13 @@ export function Clientes() {
       <div className="filtros"><input type="search" value={busca} onChange={e => setBusca(e.target.value)} placeholder="Buscar nombre o celular" aria-label="Buscar cliente" /></div>
       <div className="tabla">
         <table>
-          <thead><tr><th>Nombre</th><th>Celular</th><th>Edificio</th><th className="num">Pedidos</th><th>Para menú gratis</th><th>Promociones</th></tr></thead>
+          <thead><tr><th>Nombre</th><th>Celular</th><th>Edificio</th><th className="num">Pedidos</th><th>Promociones</th></tr></thead>
           <tbody>
             {lista.map(c => {
-              const f = db.fidelidad.find(x => x.clienteId === c.id)
               return (
                 <tr key={c.id}>
                   <td><b>{c.nombre}</b></td><td>{c.celular}</td><td>{db.edificios.find(e => e.id === c.edificioId)?.nombre}</td>
                   <td className="num">{db.pedidos.filter(p => p.clienteId === c.id && p.estado !== 'anulado').length}</td>
-                  <td>{f?.acumulados ?? 0} de {db.config.premioCada}{f?.disponibles ? ` · ${f.disponibles} gratis` : ''}</td>
                   <td>{c.aceptaMarketing ? 'Acepta' : 'No'}</td>
                 </tr>
               )
@@ -102,8 +103,8 @@ export function Reportes() {
     { n: 'Confirmaron', v: llego('confirmo') },
   ]
   const descargar = () => {
-    const filas = [['Codigo', 'Fecha', 'Nombre', 'Celular', 'Edificio', 'Estado', 'Total'],
-      ...db.pedidos.map(p => [p.codigo, p.fecha, p.nombre, p.celular ?? '', lugarDe(db, p).texto, p.estado, p.total.toFixed(2)])]
+    const filas = [['N. de pedido', 'Fecha', 'Nombre', 'Celular', 'Edificio', 'Pago', 'Estado', 'Total'],
+      ...db.pedidos.map(p => [p.numero, p.fecha, p.nombre, p.celular ?? '', lugarDe(db, p).texto, p.pago ?? '', p.estado, p.total.toFixed(2)])]
     const csv = '﻿' + filas.map(f => f.map(c => `"${String(c).replace(/^([=+\-@])/, "'$1").replace(/"/g, '""')}"`).join(';')).join('\r\n')
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
     Object.assign(document.createElement('a'), { href: url, download: 'pedidos-talara.csv' }).click()
@@ -158,16 +159,21 @@ export function Reclamaciones() {
   )
 }
 
+const PERFILES = [
+  { valor: 'Administrador' as Perfil, texto: 'Administrador', nota: 'Todo el sistema' },
+  { valor: 'Operador' as Perfil, texto: 'Operario', nota: 'Pedidos, cocina, venta e impresión' },
+]
+
 export function Configuracion() {
   const db = useDB()
   const aviso = useAviso()
   const [c, setC] = useState<Config>(db.config)
-  const [edif, setEdif] = useState({ nombre: '', puntoId: 1 })
+  const [edif, setEdif] = useState({ nombre: '', puntoId: db.puntos[0]?.id ?? 1 })
   const [punto, setPunto] = useState({ nombre: '', hora: '12:00' })
-  const texto = (k: 'bebida' | 'tituloHoy' | 'tituloManana' | 'tituloOtro' | 'portadaTitulo' | 'portadaTexto', t: string, largo = 40) => (
+  const texto = (k: 'bebida' | 'tituloHoy' | 'tituloManana' | 'tituloOtro' | 'portadaTitulo' | 'portadaTexto' | 'razonSocial' | 'ruc' | 'direccion' | 'correo', t: string, largo = 40) => (
     <label className="campo">{t}<input value={c[k]} maxLength={largo} onChange={e => setC({ ...c, [k]: e.target.value })} /></label>
   )
-  const activar = (k: 'publicacionActiva' | 'repetirMenu' | 'cierreAuto' | 'salidaAuto' | 'entregaAuto', t: string, ayuda: string) => (
+  const activar = (k: 'publicacionActiva' | 'repetirMenu' | 'cierreAuto' | 'salidaAuto' | 'llegadaAuto' | 'entregaAuto', t: string, ayuda: string) => (
     <div className="auto">
       <label className="interruptor"><input type="checkbox" checked={c[k]} onChange={e => setC({ ...c, [k]: e.target.checked })} /><i /><span>{t}</span></label>
       <p className="tenue">{ayuda}</p>
@@ -182,17 +188,17 @@ export function Configuracion() {
   const decir = (r: { ok: boolean; error?: string }, bien: string) => aviso(r.ok ? bien : r.error!, r.ok ? 'ok' : 'mal')
   const guardar = (e: FormEvent) => {
     e.preventDefault()
-    if ([c.bebida, c.tituloHoy, c.tituloManana, c.tituloOtro, c.portadaTitulo, c.portadaTexto].some(t => !t.trim())) return aviso('Ningún texto puede quedar vacío.', 'mal')
-    decir(ejecutar(d => { d.config = c }), 'Cambios guardados.')
+    if ([c.bebida, c.tituloHoy, c.tituloManana, c.tituloOtro, c.portadaTitulo, c.portadaTexto, c.razonSocial, c.ruc, c.direccion, c.correo].some(t => !t.trim())) return aviso('Ningún texto puede quedar vacío.', 'mal')
+    if (c.promoActiva && !c.promoTexto.trim()) return aviso('Escribe de qué trata la promoción del mes, o apágala.', 'mal')
+    const usuarios = c.usuarios.map(u => ({ ...u, nombre: u.nombre.trim(), celular: u.celular.replace(/\D/g, '') }))
+    if (usuarios.some(u => !u.nombre)) return aviso('Cada usuario necesita un nombre.', 'mal')
+    if (usuarios.some(u => u.celular && !/^9\d{8}$/.test(u.celular))) return aviso('El celular de un usuario son 9 dígitos y empieza con 9.', 'mal')
+    if (!usuarios.some(u => u.perfil === 'Administrador')) return aviso('Debe quedar al menos un administrador.', 'mal')
+    const limpio: Config = { ...c, promoTexto: c.promoTexto.trim(), formasPago: c.formasPago.map(f => f.trim()).filter(Boolean), usuarios }
+    decir(ejecutar(d => { d.config = limpio }), 'Cambios guardados.')
+    setC(limpio)
   }
-  const ubicar = (id: number, nombre: string) => {
-    if (!navigator.geolocation) return aviso('Este equipo no comparte ubicación.', 'mal')
-    navigator.geolocation.getCurrentPosition(
-      ({ coords }) => decir(ejecutar(d => { Object.assign(d.edificios.find(e => e.id === id)!, { lat: coords.latitude, lng: coords.longitude }) }), `Ubicación de ${nombre} guardada.`),
-      () => aviso('No se pudo leer la ubicación. Revisa el permiso del navegador.', 'mal'),
-      { enableHighAccuracy: true, timeout: 15000 },
-    )
-  }
+  const cambiarUsuario = (i: number, cambios: Partial<Config['usuarios'][number]>) => setC({ ...c, usuarios: c.usuarios.map((u, k) => (k === i ? { ...u, ...cambios } : u)) })
   return (
     <>
       <h1>Configuración</h1>
@@ -205,8 +211,9 @@ export function Configuracion() {
           {c.publicacionActiva && <div className="rejilla">{hora('horaPublica', 'Hora en que sale el menú')}</div>}
           {activar('repetirMenu', 'Si nadie prepara el menú, repetir el último', 'Así la web nunca amanece vacía. Siempre puedes cambiar platos y porciones después.')}
           {activar('cierreAuto', `Cerrar las reservas a las ${hora12(c.horaCierre)}`, 'Los pedidos pasan a cocina y empieza la venta en el vehículo.')}
-          {activar('salidaAuto', 'Avisar “En camino” antes de cada entrega', `Sin tocar nada, ${c.minutosSalida} minutos antes de la hora de cada punto.`)}
+          {activar('salidaAuto', 'Mostrar “En camino” antes de cada entrega', `Sin tocar nada, ${c.minutosSalida} minutos antes de la hora de cada punto.`)}
           {c.salidaAuto && <div className="rejilla">{numero('minutosSalida', 'Minutos antes', 5)}</div>}
+          {activar('llegadaAuto', 'Mostrar “Llegó a tu destino” a la hora de cada punto', 'El cliente lo ve solo a la hora del punto. La llegada también se avisa en el grupo de WhatsApp.')}
           {activar('entregaAuto', 'Al terminar la venta, dar por entregado lo que salió', `A las ${hora12(c.vehiculoHasta)} los pedidos en camino quedan como entregados.`)}
           <button className="btn pri">Guardar cambios</button>
         </form>
@@ -218,9 +225,9 @@ export function Configuracion() {
           <div className="rejilla">
             {hora('horaCierre', 'Reservas hasta')}{hora('vehiculoHasta', 'Vehículo hasta')}
             {numero('umbral', 'Avisar cuando queden')}
-            <label className="campo">WhatsApp del negocio<input value={c.whatsapp} onChange={e => setC({ ...c, whatsapp: e.target.value })} placeholder="51 9XX XXX XXX" inputMode="tel" /></label>
+            <label className="campo">WhatsApp del negocio<input value={c.whatsapp} onChange={e => setC({ ...c, whatsapp: e.target.value })} placeholder="9XX XXX XXX" inputMode="tel" /></label>
           </div>
-          <p className="tenue">“Avisar cuando queden” son las porciones en las que un plato empieza a mostrarse como “Quedan pocos”.</p>
+          <p className="tenue">“Avisar cuando queden” son las porciones en las que un plato empieza a mostrarse como “Quedan pocos”. El WhatsApp es el número al que escriben los clientes.</p>
           <button className="btn pri">Guardar cambios</button>
         </form>
       </details>
@@ -230,7 +237,7 @@ export function Configuracion() {
         <form onSubmit={guardar}>
           {texto('portadaTitulo', 'Título grande', 60)}
           {texto('portadaTexto', 'Frase de invitación', 140)}
-          <p className="tenue">Es lo primero que ve el cliente, arriba del botón “Reservar mi menú”.</p>
+          <p className="tenue">Es lo primero que ve el cliente, arriba del botón “Reservar mi menú”. Las fotos que pasan solas son las de los platos del menú del día: se cambian en Platos y precios.</p>
           <button className="btn pri">Guardar cambios</button>
         </form>
       </details>
@@ -250,18 +257,51 @@ export function Configuracion() {
       </details>
 
       <details className="tarjeta plegable">
-        <summary><h2>Menú gratis</h2></summary>
+        <summary><h2>Promoción del mes</h2></summary>
         <form onSubmit={guardar}>
-          <label className="interruptor"><input type="checkbox" checked={c.fidelidad} onChange={e => setC({ ...c, fidelidad: e.target.checked })} /><i />Promoción {c.fidelidad ? 'activa: se anuncia en la web' : 'apagada: no se muestra'}</label>
-          <div className="rejilla">{numero('premioCada', 'Menús para uno gratis', 1)}</div>
-          <p className="tenue">Los premios de un sorteo se registran en <Link to="/equipo/premios">Sorteos y premios</Link>.</p>
+          <label className="interruptor"><input type="checkbox" checked={c.promoActiva} onChange={e => setC({ ...c, promoActiva: e.target.checked })} /><i />{c.promoActiva ? 'Se anuncia en la portada' : 'Apagada: no se muestra'}</label>
+          <label className="campo">De qué trata
+            <textarea rows={5} maxLength={600} value={c.promoTexto} onChange={e => setC({ ...c, promoTexto: e.target.value })} />
+          </label>
+          <p className="tenue">El cliente la lee al tocar “Promoción del mes” en la portada. Los ganadores de un sorteo se registran en <Link to="/equipo/premios">Sorteos y premios</Link>.</p>
+          <button className="btn pri">Guardar cambios</button>
+        </form>
+      </details>
+
+      <details className="tarjeta plegable">
+        <summary><h2>Formas de pago</h2></summary>
+        <form onSubmit={guardar}>
+          <p className="tenue">El cliente elige una al reservar y la ve en su pedido y en el ticket. Escribe el número junto al nombre, por ejemplo “Yape 991633186”.</p>
+          <ul className="lista-editable">
+            {c.formasPago.map((f, i) => (
+              <li key={i}>
+                <input value={f} maxLength={60} aria-label={`Forma de pago ${i + 1}`} onChange={e => setC({ ...c, formasPago: c.formasPago.map((x, k) => (k === i ? e.target.value : x)) })} />
+                <button type="button" className="ico" aria-label={`Quitar ${f || 'esta forma de pago'}`} onClick={() => setC({ ...c, formasPago: c.formasPago.filter((_, k) => k !== i) })}><Icono n="cerrar" t={16} /></button>
+              </li>
+            ))}
+          </ul>
+          <button type="button" className="btn sec chico" onClick={() => setC({ ...c, formasPago: [...c.formasPago, ''] })}><Icono n="mas" /> Agregar forma de pago</button>
+          <button className="btn pri">Guardar cambios</button>
+        </form>
+      </details>
+
+      <details className="tarjeta plegable">
+        <summary><h2>Datos del negocio</h2></summary>
+        <form onSubmit={guardar}>
+          <div className="rejilla">
+            {texto('razonSocial', 'Razón social', 80)}
+            {texto('ruc', 'RUC', 20)}
+          </div>
+          {texto('direccion', 'Dirección', 100)}
+          {texto('correo', 'Correo', 80)}
+          <p className="tenue">Salen en la política de privacidad, el Libro de Reclamaciones y el pie de la web.</p>
           <button className="btn pri">Guardar cambios</button>
         </form>
       </details>
 
       <details className="tarjeta plegable">
         <summary><h2>Puntos y edificios</h2></summary>
-        <p className="tenue">“Guardar ubicación” se toca estando en la puerta del edificio: sirve para avisar la llegada sola.</p>
+        <p className="tenue">Aquí agregas los lugares de entrega nuevos (con su hora de llegada) y los edificios de cada uno. Lo que apagues deja de aparecer al reservar.</p>
         {db.puntos.map(p => (
           <details key={p.id} className="grupo-punto plegable">
             <summary><h3>{p.nombre} <small>{hora12(p.hora)} · {db.edificios.filter(e => e.puntoId === p.id).length} edificios</small></h3></summary>
@@ -273,34 +313,43 @@ export function Configuracion() {
               {db.edificios.filter(e => e.puntoId === p.id).map(e => (
                 <li key={e.id}>
                   <label className="interruptor"><input type="checkbox" checked={e.activo} onChange={() => ejecutar(d => { const x = d.edificios.find(y => y.id === e.id)!; x.activo = !x.activo })} /><i />{e.nombre}</label>
-                  <button type="button" className="btn enlace chico" onClick={() => ubicar(e.id, e.nombre)}><Icono n="pin" t={16} /> {e.lat === undefined ? 'Guardar ubicación' : 'Ubicación guardada'}</button>
                 </li>
               ))}
             </ul>
           </details>
         ))}
-        <form className="filtros" onSubmit={e => { e.preventDefault(); const r = ejecutar(d => crearEdificio(d, edif.nombre, edif.puntoId)); decir(r, 'Edificio agregado.'); if (r.ok) setEdif({ ...edif, nombre: '' }) }}>
-          <h3>Agregar un edificio</h3>
-          <input value={edif.nombre} onChange={e => setEdif({ ...edif, nombre: e.target.value })} placeholder="Nombre del edificio" aria-label="Nombre del edificio" />
-          <Desplegable titulo="¿En qué punto está?" valor={edif.puntoId} onElegir={puntoId => setEdif({ ...edif, puntoId })} opciones={db.puntos.map(p => ({ valor: p.id, texto: p.nombre }))} />
-          <button className="btn sec">Agregar edificio</button>
-        </form>
         <form className="filtros" onSubmit={e => { e.preventDefault(); const r = ejecutar(d => crearPunto(d, punto.nombre, punto.hora)); decir(r, 'Punto agregado.'); if (r.ok) setPunto({ ...punto, nombre: '' }) }}>
-          <h3>Agregar un punto de entrega</h3>
-          <input value={punto.nombre} onChange={e => setPunto({ ...punto, nombre: e.target.value })} placeholder="Nombre del punto" aria-label="Nombre del punto nuevo" />
-          <input type="time" value={punto.hora} onChange={e => e.target.value && setPunto({ ...punto, hora: e.target.value })} aria-label="Hora de llegada" />
-          <button className="btn sec">Agregar punto</button>
+          <h3>Agregar un lugar de entrega</h3>
+          <input value={punto.nombre} onChange={e => setPunto({ ...punto, nombre: e.target.value })} placeholder="Ej.: Mazda" aria-label="Nombre del lugar nuevo" />
+          <label className="campo">Hora de llegada<input type="time" value={punto.hora} onChange={e => e.target.value && setPunto({ ...punto, hora: e.target.value })} /></label>
+          <button className="btn sec">Agregar lugar</button>
+        </form>
+        <form className="filtros" onSubmit={e => { e.preventDefault(); const r = ejecutar(d => crearEdificio(d, edif.nombre, edif.puntoId)); decir(r, 'Edificio agregado.'); if (r.ok) setEdif({ ...edif, nombre: '' }) }}>
+          <h3>Agregar un edificio a un lugar</h3>
+          <input value={edif.nombre} onChange={e => setEdif({ ...edif, nombre: e.target.value })} placeholder="Nombre del edificio" aria-label="Nombre del edificio" />
+          <Desplegable titulo="¿En qué lugar está?" valor={edif.puntoId} onElegir={puntoId => setEdif({ ...edif, puntoId })} opciones={db.puntos.map(p => ({ valor: p.id, texto: p.nombre }))} />
+          <button className="btn sec">Agregar edificio</button>
         </form>
       </details>
 
       <details className="tarjeta plegable">
         <summary><h2>Usuarios</h2></summary>
-        <ul className="platos">
-          <li><b>Administradora 1</b><small>Todo el sistema</small></li>
-          <li><b>Administradora 2</b><small>Todo el sistema</small></li>
-          <li><b>Operador de reparto</b><small>Pedidos, cocina, reparto, venta e impresión</small></li>
-        </ul>
-        <p className="tenue">Cada persona con su clave. Queda registro de quién anuló o cambió algo.</p>
+        <form onSubmit={guardar}>
+          <p className="tenue">Quién usa la intranet. El administrador ve todo; el operario, solo lo del día: pedidos, cocina, venta e impresión.</p>
+          <ul className="usuarios">
+            {c.usuarios.map((u, i) => (
+              <li key={u.id}>
+                <input value={u.nombre} maxLength={60} placeholder="Nombre y apellido" aria-label={`Nombre del usuario ${i + 1}`} onChange={e => cambiarUsuario(i, { nombre: e.target.value })} />
+                <input value={u.celular} maxLength={11} inputMode="tel" placeholder="Celular" aria-label={`Celular del usuario ${i + 1}`} onChange={e => cambiarUsuario(i, { celular: e.target.value })} />
+                <button type="button" className="ico" aria-label={`Quitar a ${u.nombre || 'este usuario'}`} disabled={c.usuarios.length < 2} onClick={() => setC({ ...c, usuarios: c.usuarios.filter((_, k) => k !== i) })}><Icono n="cerrar" t={16} /></button>
+                <Desplegable titulo="Perfil" valor={u.perfil} onElegir={perfil => cambiarUsuario(i, { perfil })} opciones={PERFILES} />
+              </li>
+            ))}
+          </ul>
+          <button type="button" className="btn sec chico" onClick={() => setC({ ...c, usuarios: [...c.usuarios, { id: Math.max(0, ...c.usuarios.map(u => u.id)) + 1, nombre: '', perfil: 'Operador', celular: '' }] })}><Icono n="mas" /> Agregar usuario</button>
+          <p className="tenue">En la versión final cada persona entra con su usuario y su clave, y queda registro de quién anuló o cambió algo.</p>
+          <button className="btn pri">Guardar cambios</button>
+        </form>
       </details>
     </>
   )

@@ -4,6 +4,7 @@ import type { DB } from '../src/lib/types.js'
 import { ErrorNegocio } from '../src/lib/types.js'
 import { crearBaseInicial, VERSION } from '../src/lib/seed.js'
 import { automatizar } from '../src/lib/reloj.js'
+import { migrar } from '../src/lib/migrar.js'
 import { PUBLICAS, vistaPublica, type Publicas } from '../src/lib/publicas.js'
 
 export interface Cabecera { rev: number; version: number; proximo: string | null }
@@ -26,9 +27,14 @@ export function crearApi(almacen: Almacen | null, clave: string | undefined) {
       await a.crear(crearBaseInicial())
       c = (await a.cabecera())!
     }
-    // Si cambió la estructura se arma de nuevo; si no, se conserva todo y solo se aplica lo que toca por hora.
+    // Si cambió la estructura se pasa lo guardado a la nueva (sin perder menús ni pedidos); si viene de muy atrás, se arma de nuevo.
     if (c.version < VERSION) {
-      await a.guardar(c.rev, crearBaseInicial())
+      const { rev, datos } = await a.leer()
+      if (datos.version === VERSION - 1) {
+        migrar(datos, VERSION)
+        automatizar(datos)
+        await a.guardar(rev, datos)
+      } else await a.guardar(c.rev, crearBaseInicial())
       c = (await a.cabecera())!
     } else if (!c.proximo || c.proximo <= new Date().toISOString()) {
       const { rev, datos } = await a.leer()

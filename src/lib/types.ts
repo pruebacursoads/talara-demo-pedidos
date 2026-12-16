@@ -28,9 +28,13 @@ export interface Ticket {
   id: number; pedidoId: number; fecha: string; numero: number; formula: string; premia: boolean
   lineas: Linea[]; precio: number; descuento: number; anulado: boolean; impresiones: number
   bebida?: string; premioId?: number
+  /** Cuando se anula un ticket sale otro que dice ANULADO: true cuando ya se imprimió. */
+  anulacionImpresa?: boolean
 }
 export interface Pedido {
-  id: number; codigo: string; origen: 'web' | 'vehiculo'; clienteId?: number; menuId: number; fecha: string
+  /** `codigo` es la llave interna del enlace; lo que se muestra es `numero`: correlativo de cada fecha. */
+  id: number; codigo: string; numero: number; origen: 'web' | 'vehiculo'; clienteId?: number; menuId: number; fecha: string
+  pago?: string
   puntoId: number; edificioId?: number; nombre: string; celular?: string; observaciones?: string
   total: number; descuento: number; estado: Estado; tiempos: Partial<Record<Estado, string>>
   creadoAt: string; motivo?: string; anuladoPor?: 'cliente' | 'negocio'; dispositivo?: string
@@ -45,14 +49,22 @@ export interface Reclamo {
   pedido: string; detalle: string; solicita: string; at: string; atendido: boolean
 }
 export interface DiaPasado { fecha: string; menus: number; venta: number }
+/** Quién usa la intranet. El perfil decide qué secciones ve. */
+export interface Usuario { id: number; nombre: string; perfil: Perfil; celular: string }
 export interface Config {
   umbral: number; fidelidad: boolean; premioCada: number
   horaPublica: string; horaCierre: string; vehiculoHasta: string; whatsapp: string
   publicacionActiva: boolean // si está activa, la web muestra a qué hora sale el menú
   bebida: string; tituloHoy: string; tituloManana: string; tituloOtro: string
   // Lo que pasa solo
-  cierreAuto: boolean; salidaAuto: boolean; minutosSalida: number; entregaAuto: boolean; repetirMenu: boolean
+  cierreAuto: boolean; salidaAuto: boolean; minutosSalida: number; llegadaAuto: boolean; entregaAuto: boolean; repetirMenu: boolean
   portadaTitulo: string; portadaTexto: string
+  /** «Promoción del mes»: se anuncia en la portada y al tocarla se lee su descripción. */
+  promoActiva: boolean; promoTexto: string
+  formasPago: string[]
+  // Datos del negocio (aparecen en la política de privacidad, el Libro de Reclamaciones y el pie)
+  razonSocial: string; ruc: string; direccion: string; correo: string
+  usuarios: Usuario[] // solo se envían al equipo
 }
 
 export interface DB {

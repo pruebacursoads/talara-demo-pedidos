@@ -105,8 +105,11 @@ function reservar(db: DB, mpId: number, cantidad: number) {
 
 export interface PedidoNuevo {
   origen: 'web' | 'vehiculo'; comidas: Comida[]; puntoId: number; edificioId?: number; nombre: string; celular?: string
-  observaciones?: string; dispositivo?: string; usarPremio?: boolean; aceptaMarketing?: boolean
+  observaciones?: string; dispositivo?: string; usarPremio?: boolean; aceptaMarketing?: boolean; pago?: string
 }
+
+/** Cómo se nombra un pedido en pantalla, tickets y avisos: el número correlativo de su fecha. */
+export const numeroPedido = (p: Pick<Pedido, 'numero'>) => `N.° ${p.numero}`
 
 export const clienteDelDispositivo = (db: DB, token: string) => {
   const d = db.dispositivos.find(x => x.token === token)
@@ -124,8 +127,8 @@ const codigoNuevo = (db: DB) => {
 export function registrarPedido(db: DB, n: PedidoNuevo): Pedido {
   const menu = menuDe(db, db.fecha) ?? falla('Todavía no hay menú publicado.')
   if (!n.comidas.length) falla('Agrega al menos un menú.')
-  if (n.comidas.length > 10) falla('El máximo es 10 comidas por pedido. Escríbenos para pedidos grandes.')
   const web = n.origen === 'web'
+  if (web && n.comidas.length > 10) falla('El máximo es 10 comidas por pedido. Escríbenos para pedidos grandes.')
   let celular: string | undefined
   if (web) {
     if (db.momento !== 'abierto') falla(`Las reservas cierran a las ${db.config.horaCierre}.`)
@@ -133,6 +136,7 @@ export function registrarPedido(db: DB, n: PedidoNuevo): Pedido {
     celular = limpiarCelular(n.celular ?? '')
     if (!/^9\d{8}$/.test(celular)) falla('Revisa tu celular: son 9 dígitos y empieza con 9.')
     if (!db.edificios.some(e => e.id === n.edificioId && e.puntoId === n.puntoId && e.activo)) falla('Elige tu edificio.')
+    if (db.config.formasPago.length && !db.config.formasPago.includes(n.pago ?? '')) falla('Elige cómo vas a pagar.')
   }
 
   // Cliente: el celular identifica, pero solo el navegador ya vinculado puede ver o cambiar sus datos.
@@ -157,8 +161,8 @@ export function registrarPedido(db: DB, n: PedidoNuevo): Pedido {
   const creado = ahora()
   const estado: Estado = web ? 'reservado' : 'entregado'
   const pedido: Pedido = {
-    id: nextId(db, 'pedidos'), codigo: codigoNuevo(db), origen: n.origen, clienteId, menuId: menu.id, fecha: menu.fecha,
-    puntoId: n.puntoId, edificioId: n.edificioId, nombre: web ? n.nombre.trim() : n.nombre || 'Venta en vehículo', celular,
+    id: nextId(db, 'pedidos'), codigo: codigoNuevo(db), numero: nextId(db, `pedido:${menu.fecha}`), origen: n.origen, clienteId, menuId: menu.id, fecha: menu.fecha,
+    pago: web ? n.pago : undefined, puntoId: n.puntoId, edificioId: n.edificioId, nombre: web ? n.nombre.trim() : n.nombre || 'Venta en vehículo', celular,
     observaciones: n.observaciones?.trim() || undefined, total: 0, descuento: 0,
     estado, tiempos: { [estado]: creado }, creadoAt: creado, dispositivo: n.dispositivo,
   }
@@ -170,7 +174,7 @@ export function registrarPedido(db: DB, n: PedidoNuevo): Pedido {
   for (const c of n.comidas) {
     const f = db.formulas.find(x => x.id === c.formulaId && x.activa) ?? falla('Ese menú ya no está disponible.')
     if (c.platos.length !== f.partes.length || !completa(db, c)) falla(`"${f.nombre}": falta elegir un plato.`)
-    if (c.agregados.length && !f.agregados) falla(`"${f.nombre}" no permite extras.`)
+    if (c.agregados.length && !f.agregados) falla(`"${f.nombre}" no permite adicionales.`)
     const lineas: Linea[] = []
     const agregar = (mpId: number, categoriaId: number | null, cantidad: number) => {
       const { plato, mp } = platoDe(db, mpId)
@@ -201,7 +205,7 @@ export function registrarPedido(db: DB, n: PedidoNuevo): Pedido {
     pedido.total += t.precio - t.descuento
     pedido.descuento += t.descuento
   }
-  if (pedido.observaciones) alerta(db, 'observacion', `${pedido.codigo} (${pedido.nombre}) pide: "${pedido.observaciones}".`)
+  if (pedido.observaciones) alerta(db, 'observacion', `Pedido ${numeroPedido(pedido)} (${pedido.nombre}) pide: "${pedido.observaciones}".`)
   return pedido
 }
 
@@ -230,7 +234,7 @@ export function anular(db: DB, pedidoId: number, por: 'cliente' | 'negocio', mot
   p.tiempos.anulado = ahora()
   p.anuladoPor = por
   p.motivo = motivo
-  alerta(db, 'anulacion', `${p.codigo} (${p.nombre}) anulado por el ${por}. ${soles(p.total)}.`)
+  alerta(db, 'anulacion', `Pedido ${numeroPedido(p)} (${p.nombre}) anulado por el ${por}. ${soles(p.total)}.`)
 }
 
 export function anularTicket(db: DB, ticketId: number, por: 'cliente' | 'negocio', motivo: string) {
@@ -241,7 +245,7 @@ export function anularTicket(db: DB, ticketId: number, por: 'cliente' | 'negocio
   liberar(db, p, t)
   p.total -= t.precio - t.descuento
   p.descuento -= t.descuento
-  alerta(db, 'anulacion', `${p.codigo} (${p.nombre}): se anuló el ticket ${t.numero} por el ${por}.`)
+  alerta(db, 'anulacion', `Pedido ${numeroPedido(p)} (${p.nombre}): se anuló el ticket ${t.numero} por el ${por}.`)
 }
 
 /* ---------- Seguimiento: el pedido avanza solo o con un toque para muchos ---------- */
@@ -275,19 +279,12 @@ function moverTodos(db: DB, pedidos: Pedido[], a: Estado) {
 }
 export const cerrarReservas = (db: DB) => moverTodos(db, porEntregar(db), 'en_preparacion')
 export const salirAlPunto = (db: DB, puntoId: number) => moverTodos(db, porEntregar(db).filter(p => p.puntoId === puntoId), 'en_camino')
-export const llegarAlEdificio = (db: DB, edificioId: number) => moverTodos(db, porEntregar(db).filter(p => p.edificioId === edificioId), 'en_puerta')
+export const llegarAlPunto = (db: DB, puntoId: number) => moverTodos(db, porEntregar(db).filter(p => p.puntoId === puntoId), 'en_puerta')
 
 /** A la hora de cierre las reservas pasan solas a cocina. */
 export function cambiarMomento(db: DB, momento: Momento) {
   db.momento = momento
   if (momento === 'vehiculo' || momento === 'cerrado') cerrarReservas(db)
-}
-
-/** Distancia en metros entre dos coordenadas. */
-export function metros(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
-  const rad = (g: number) => (g * Math.PI) / 180
-  const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2
-  return 2 * 6371000 * Math.asin(Math.sqrt(h))
 }
 
 /* ---------- Menú del día ---------- */
@@ -350,8 +347,67 @@ export function quitarDelMenu(db: DB, mpId: number) {
   db.menuPlatos = db.menuPlatos.filter(m => m.id !== mpId)
 }
 
+/** Un ticket anulado también se imprime (dice ANULADO) para que cocina y reparto lo retiren. */
+export const porImprimir = (t: Ticket) => (t.anulado ? !t.anulacionImpresa : !t.impresiones)
+/* ---------- Programar los menús de varios días ---------- */
+/** Días de atención (lunes a viernes) entre dos fechas, ambas incluidas. */
+export function diasHabiles(desde: string, hasta: string) {
+  const dias: string[] = []
+  for (let f = esHabil(desde) ? desde : siguienteHabil(desde); f <= hasta && dias.length < 100; f = siguienteHabil(f)) dias.push(f)
+  return dias
+}
+
+function borrarMenu(db: DB, menu: { id: number }) {
+  db.menuPlatos = db.menuPlatos.filter(m => m.menuId !== menu.id)
+  db.menus = db.menus.filter(m => m.id !== menu.id)
+}
+
+/** Quita el menú de un día que todavía no se vende. */
+export function quitarMenu(db: DB, fecha: string) {
+  const menu = menuDe(db, fecha) ?? falla('Ese día no tiene menú.')
+  if (fecha <= db.fecha) falla('Ese día ya está en venta o ya pasó: ajusta las porciones desde «Menú del día».')
+  borrarMenu(db, menu)
+}
+
+/** Repite el menú de un día en todos los días de atención de un rango. Lo que ya se vende no se toca. */
+export function copiarMenu(db: DB, deFecha: string, desde: string, hasta: string, reemplazar: boolean) {
+  const origen = menuDe(db, deFecha) ?? falla('Ese día todavía no tiene menú.')
+  if (!desde || !hasta || hasta < desde) falla('Elige desde qué día y hasta qué día.')
+  const dias = diasHabiles(desde, hasta).filter(f => f !== deFecha && f >= db.fecha)
+  if (!dias.length) falla('No hay días de atención por programar en ese rango.')
+  if (dias.length > 62) falla('Elige un rango de hasta tres meses.')
+  const platos = db.menuPlatos.filter(m => m.menuId === origen.id && db.platos.some(p => p.id === m.platoId && p.activo))
+    .map(m => ({ platoId: m.platoId, stock: m.inicial ?? m.stock }))
+  if (!platos.length) falla('Ese menú no tiene platos.')
+  let creados = 0, cambiados = 0, saltados = 0
+  for (const fecha of dias) {
+    const actual = menuDe(db, fecha)
+    if (actual) {
+      if (!reemplazar || fecha <= db.fecha || db.menuPlatos.some(m => m.menuId === actual.id && m.vendidos)) { saltados++; continue }
+      borrarMenu(db, actual)
+      cambiados++
+    } else creados++
+    crearMenu(db, fecha, platos)
+  }
+  return { creados, cambiados, saltados }
+}
+
+/** Cuántos menús de cada forma se pueden armar todavía con lo que no se vendió. */
+export function pendientesDeVenta(db: DB, menuId: number) {
+  const quedan = (c: number) => platosDeParte(db, menuId, c).reduce((s, x) => s + Math.max(0, disponible(x.mp)), 0)
+  return db.formulas.filter(f => f.activa).map(formula => {
+    const veces = new Map<number, number>()
+    formula.partes.forEach(c => veces.set(c, (veces.get(c) ?? 0) + 1))
+    return { formula, n: Math.min(...[...veces].map(([c, k]) => Math.floor(quedan(c) / k))) }
+  })
+}
+
 export function imprimir(db: DB, ticketIds: number[]) {
-  for (const t of db.tickets) if (ticketIds.includes(t.id)) t.impresiones += 1
+  for (const t of db.tickets) {
+    if (!ticketIds.includes(t.id)) continue
+    if (t.anulado) t.anulacionImpresa = true
+    else t.impresiones += 1
+  }
 }
 
 /* ---------- Carta: platos, formas de pedir y partes del menú ---------- */
@@ -364,7 +420,7 @@ export interface DatosPlato {
 export function guardarPlato(db: DB, d: DatosPlato): number[] {
   const nombre = d.nombre.trim() || falla('Escribe el nombre del plato.')
   const categoria = categoriaDe(db, d.categoriaId) ?? falla('Elige qué es: entrada, plato de fondo…')
-  if (categoria.agregado && !(d.precio > 0)) falla('Los extras necesitan un precio.')
+  if (categoria.agregado && !(d.precio > 0)) falla('Los adicionales necesitan un precio.')
   const comun = {
     categoriaId: d.categoriaId, grupo: d.grupo.trim() || undefined, descripcion: d.descripcion.trim() || undefined,
     foto: d.foto, precio: categoria.agregado ? d.precio : undefined, activo: d.activo,

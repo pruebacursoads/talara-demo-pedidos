@@ -1,12 +1,11 @@
-// Constancia del pedido en PDF, sin librerías: texto en Helvetica y el logo como vector.
+// El pedido en PDF, sin librerías: texto en Helvetica y el logo como vector. Todo en blanco y negro,
+// para que se lea bien impreso o en pantalla. Un solo documento con el pedido y todos sus tickets.
 import palabra from '../assets/talara-palabra.svg?raw'
 
-const ANCHO = 298, ALTO = 420
-const color = (variable: string) => {
-  const hex = getComputedStyle(document.documentElement).getPropertyValue(variable).trim().replace('#', '')
-  return [0, 2, 4].map(i => (parseInt(hex.slice(i, i + 2), 16) / 255).toFixed(3)).join(' ')
-}
+const ANCHO = 298, MARGEN = 24, ALTO_MIN = 420
 const limpio = (s: string) => s.replace(/[—–]/g, '-').replace(/[^\x20-\xff]/g, '').replace(/([\\()])/g, '\\$1')
+/** Ancho aproximado de un texto en Helvetica: lo justo para alinear precios a la derecha. */
+const medir = (t: string, tam: number) => [...t].reduce((s, c) => s + (/\d/.test(c) ? 0.556 : c === ' ' || c === '.' || c === '/' ? 0.3 : 0.58), 0) * tam
 
 function logo(x: number, yArriba: number, ancho: number) {
   const [vx, vy, vw] = /viewBox="([^"]+)"/.exec(palabra)![1].split(' ').map(Number)
@@ -21,37 +20,78 @@ function logo(x: number, yArriba: number, ancho: number) {
   }) + 'f*\n'
 }
 
-export interface Constancia { codigo: string; nombre: string; lugar: string; cuando: string; lineas: string[]; total: string }
+export interface TicketPdf { numero: number; formula: string; detalle: string; precio: string; anulado: boolean }
+export interface PedidoPdf {
+  numero: number; nombre: string; lugar: string; cuando: string; pago?: string; formasPago: string[]
+  tickets: TicketPdf[]; total: string; negocio: string
+}
 
-export function descargarConstancia(c: Constancia) {
-  let s = `${color('--marca')} rg 0 ${ALTO - 96} ${ANCHO} 96 re f\n${color('--sobre-marca')} rg\n${logo(78, ALTO - 16, 142)}`
-  const texto = (y: number, tam: number, t: string, negrita = false, x = 24) => {
-    s += `BT /${negrita ? 'F2' : 'F1'} ${tam} Tf 0.09 0.07 0.06 rg ${x} ${y} Td (${limpio(t)}) Tj ET\n`
+/** Parte un texto en renglones de hasta `max` letras. */
+const partir = (t: string, max: number) => t.split(' ').reduce<string[]>((filas, p) => {
+  const ultima = filas[filas.length - 1]
+  if (ultima !== undefined && `${ultima} ${p}`.length <= max) filas[filas.length - 1] = `${ultima} ${p}`
+  else filas.push(p)
+  return filas
+}, [])
+
+export function descargarPedido(c: PedidoPdf) {
+  // Primero se acomoda todo de arriba hacia abajo; al final se sabe cuánto mide la hoja.
+  const trazos: ((alto: number) => string)[] = []
+  let y = 16
+  const texto = (arriba: number, tam: number, t: string, negrita = false, x = MARGEN) =>
+    trazos.push(alto => `BT /${negrita ? 'F2' : 'F1'} ${tam} Tf 0 g ${x} ${(alto - arriba).toFixed(2)} Td (${limpio(t)}) Tj ET\n`)
+  const derecha = (arriba: number, tam: number, t: string, negrita = false) => texto(arriba, tam, t, negrita, ANCHO - MARGEN - medir(t, tam))
+  const regla = (arriba: number, grosor = 0.6) => trazos.push(alto => `0 G ${grosor} w ${MARGEN} ${alto - arriba} m ${ANCHO - MARGEN} ${alto - arriba} l S\n`)
+
+  const arribaLogo = y // se fija ahora: `y` sigue cambiando mientras se acomoda lo demás
+  trazos.push(alto => `0 g\n${logo(78, alto - arribaLogo, 142)}`)
+  y += 80
+  regla(y, 1.6)
+  y += 26
+  texto(y, 10, 'Pedido')
+  y += 28
+  texto(y, 28, `N.° ${c.numero}`, true)
+  y += 22
+  texto(y, 11, `A nombre de ${c.nombre}`)
+  y += 17
+  texto(y, 11, c.lugar, true)
+  y += 14
+  texto(y, 10, c.cuando)
+  y += 12
+  regla(y)
+  y += 18
+
+  for (const t of c.tickets) {
+    texto(y, 10.5, `${t.anulado ? 'ANULADO · ' : ''}Ticket N.° ${t.numero} · ${t.formula}`, true)
+    derecha(y, 10.5, t.anulado ? '-' : t.precio, true)
+    y += 14
+    for (const r of partir(t.detalle, 56)) { texto(y, 9, r); y += 12 }
+    y += 6
   }
-  texto(296, 10, 'Constancia de pedido')
-  texto(266, 30, c.codigo, true)
-  texto(244, 11, `A nombre de ${c.nombre}`)
-  texto(222, 11, c.lugar, true)
-  texto(207, 10, c.cuando)
-  s += `0.85 0.82 0.76 RG 24 193 m 274 193 l S\n`
-  let y = 176
-  // Cada línea se parte en renglones para que un combo largo no se salga de la hoja.
-  const renglones = c.lineas.flatMap(l => l.split(' ').reduce<string[]>((filas, palabra) => {
-    const ultima = filas[filas.length - 1]
-    if (ultima !== undefined && `${ultima} ${palabra}`.length <= 52) filas[filas.length - 1] = `${ultima} ${palabra}`
-    else filas.push(ultima === undefined ? palabra : `   ${palabra}`)
-    return filas
-  }, []))
-  for (const r of renglones.slice(0, 8)) { texto(y, 9.5, r); y -= 14 }
-  if (renglones.length > 8) { texto(y, 9.5, 'El detalle completo está en la web con tu código.'); y -= 14 }
-  s += `0.85 0.82 0.76 RG 24 ${y + 4} m 274 ${y + 4} l S\n`
-  texto(y - 16, 14, `Total: ${c.total}`, true)
-  texto(30, 8, 'Sin adelanto: pagas al recibir. Este documento no es comprobante de pago.')
+  regla(y - 2)
+  y += 20
+  texto(y, 15, 'Total', true)
+  derecha(y, 15, c.total, true)
+  y += 20
+  texto(y, 9.5, `Pagas al recibir${c.pago ? `: ${c.pago}` : ''}`, true)
+  y += 13
+  if (c.formasPago.length) {
+    for (const r of partir(`Medios de pago: ${c.formasPago.join(' · ')}`, 62)) { texto(y, 8.5, r); y += 11 }
+  }
+  y += 30
+  regla(y, 0.5)
+  y += 11
+  texto(y, 8.5, 'Conforme del cliente')
+  y += 24
+  for (const r of partir(`${c.negocio} · Sin adelanto: pagas al recibir. Este documento no es comprobante de pago.`, 62)) { texto(y, 8, r); y += 10 }
+  y += 22
 
+  const alto = Math.max(ALTO_MIN, y)
+  const s = trazos.map(f => f(alto)).join('')
   const objetos = [
     '<< /Type /Catalog /Pages 2 0 R >>',
     '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${ANCHO} ${ALTO}] /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> /Contents 4 0 R >>`,
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${ANCHO} ${alto}] /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> /Contents 4 0 R >>`,
     `<< /Length ${s.length} >>\nstream\n${s}endstream`,
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>',
@@ -68,7 +108,7 @@ export function descargarConstancia(c: Constancia) {
 
   const bytes = Uint8Array.from(pdf, ch => ch.charCodeAt(0) & 0xff)
   const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }))
-  const a = Object.assign(document.createElement('a'), { href: url, download: `TALARA-${c.codigo}.pdf` })
+  const a = Object.assign(document.createElement('a'), { href: url, download: `TALARA-pedido-${c.numero}.pdf` })
   a.click()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }

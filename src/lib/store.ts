@@ -6,6 +6,7 @@ import type { DB } from './types'
 import { ErrorNegocio } from './types'
 import { crearBaseInicial, TOKEN_FRECUENTE, VERSION } from './seed'
 import { automatizar } from './reloj'
+import { migrar } from './migrar'
 import { PUBLICAS, type Publicas } from './publicas'
 
 const KEY = 'talara-demo-v2'
@@ -23,7 +24,8 @@ const quitar = (k: string) => { try { localStorage.removeItem(k) } catch { /* mo
 function cargar(): DB {
   try {
     const d = JSON.parse(leer(KEY) ?? 'null') as DB | null
-    // Lo que se pruebe se conserva; el paso de los días lo resuelve el reloj.
+    // Lo que se pruebe se conserva (también al cambiar de versión); el paso de los días lo resuelve el reloj.
+    if (d && d.version === VERSION - 1) migrar(d, VERSION)
     if (d && d.version === VERSION) {
       if (automatizar(d)) escribir(KEY, JSON.stringify(d))
       return d

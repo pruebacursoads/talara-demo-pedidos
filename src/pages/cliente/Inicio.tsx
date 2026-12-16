@@ -4,14 +4,15 @@ import Marco from './Marco'
 import Carrusel from '../../components/Carrusel'
 import Desplegable from '../../components/Desplegable'
 import Foto from '../../components/Foto'
-import { Icono, useAviso } from '../../components/ui'
+import FotosPortada, { type FotoPortada } from '../../components/FotosPortada'
+import { Hoja, Icono, useAviso } from '../../components/ui'
 import { accion, useDB, useToken } from '../../lib/store'
 import {
   categoriaDe, categorias, clienteDelDispositivo, completa, disponible, fichaDe, formulasDelMenu, idsComida, menuDe,
   nombresComida, platosDeMenu, platosDeParte, precioComida, textoForma, tituloMenu, type Comida,
 } from '../../lib/reglas'
 import { aLas, cuando, fechaLarga, hora12, siguienteHabil, soles } from '../../lib/fechas'
-import type { Etapa, Formula, MenuPlato, Plato } from '../../lib/types'
+import type { DB, Etapa, Formula, MenuPlato, Plato } from '../../lib/types'
 
 type Carrito = { carrito: Comida[]; setCarrito: Dispatch<SetStateAction<Comida[]>> }
 type Item = { mp: MenuPlato; plato: Plato }
@@ -26,6 +27,19 @@ export function marcarEtapa(etapa: Etapa) {
   if (!visitaId || n <= avanzada) return
   avanzada = n
   void accion('etapaVisita', visitaId, etapa)
+}
+
+/** Hasta cinco fotos de los platos que de verdad se venden hoy: primero los de fondo, que son los que más antojan. */
+function fotosDelMenu(db: DB, menuId: number): FotoPortada[] {
+  const orden = categorias(db).map(c => c.id)
+  const peso = (categoriaId: number) => { const i = orden.indexOf(categoriaId); return i === 1 ? -1 : i }
+  const vistas = new Set<string>()
+  return platosDeMenu(db, menuId)
+    .filter(x => x.plato.foto && !categoriaDe(db, x.plato.categoriaId)?.agregado && disponible(x.mp) > 0)
+    .sort((a, b) => peso(a.plato.categoriaId) - peso(b.plato.categoriaId))
+    .filter(x => !vistas.has(x.plato.foto!) && !!vistas.add(x.plato.foto!))
+    .slice(0, 5)
+    .map(x => ({ src: x.plato.foto!, nombre: x.plato.familia ?? x.plato.nombre }))
 }
 
 /** Las presas de un mismo plato van en una sola tarjeta. */
@@ -127,13 +141,12 @@ export default function Inicio({ carrito, setCarrito }: Carrito) {
 
   return (
     <Marco barra={barra}>
-      <Portada>
+      <Portada fotos={fotosDelMenu(db, menu.id)}>
         <button type="button" className="btn pri grande portada-cta" onClick={() => bajarA('formas')}>Reservar mi menú</button>
-        {db.config.fidelidad && <p className="promo"><Icono n="regalo" t={20} /> Cada {db.config.premioCada} menús, 1 gratis</p>}
+        <Promocion />
         <div className="datos-portada">
-          <span><Icono n="reloj" t={16} /> Reserva hasta {cuando(menu.fecha)} {aLas(db.config.horaCierre)}</span>
+          <span><Icono n="reloj" t={16} /> Reserva hasta {cuando(menu.fecha)} {aLas(db.config.horaCierre)} con ticket y adicionales hasta {aLas(db.config.vehiculoHasta).slice(2)}</span>
         </div>
-        <Puntos titulo="Dónde entregamos" />
       </Portada>
 
       {cliente && (
@@ -314,15 +327,17 @@ function Pasos() {
       <h2>Así funciona</h2>
       <ol>
         <li><b>Elige y reserva</b><span>El menú sale el día anterior{db.config.publicacionActiva ? ` a las ${hora12(db.config.horaPublica)}` : '.'} Reservas hasta las {hora12(db.config.horaCierre)} del mismo día.</span></li>
-        <li><b>Guarda tu código</b><span>Te damos un código como TAL-7K4Q y tu constancia en PDF.</span></li>
-        <li><b>Sigue tu pedido</b><span>Te avisamos cuando sale y cuando llega a tu edificio. Pagas al recibir.</span></li>
+        <li><b>Guarda tu número de pedido</b><span>Te damos un número, como el 20, y tu pedido en PDF.</span></li>
+        <li><b>Sigue tu pedido</b><span>Ves cuando sale y cuando llega a tu destino. Pagas al recibir.</span></li>
       </ol>
     </section>
   )
 }
 
-/** La presentación: invita a reservar. Las fechas y el menú van debajo. */
-function Portada({ children }: { children: ReactNode }) {
+const FOTO_PORTADA: FotoPortada = { src: '/platos/portada.webp', nombre: 'Platos del menú de TALARA!' }
+
+/** La presentación: invita a reservar. Las fechas y el menú van debajo. Con menú, las fotos de sus platos rotan solas. */
+function Portada({ children, fotos }: { children: ReactNode; fotos?: FotoPortada[] }) {
   const db = useDB()
   return (
     <section className="portada">
@@ -331,8 +346,27 @@ function Portada({ children }: { children: ReactNode }) {
         <p className="portada-lema">{db.config.portadaTexto}</p>
         {children}
       </div>
-      <img className="portada-foto" src="/platos/portada.webp" alt="Platos del menú de TALARA!" />
+      <FotosPortada fotos={fotos && fotos.length > 1 ? fotos : [FOTO_PORTADA]} />
     </section>
+  )
+}
+
+/** «Promoción del mes»: al tocarla se lee de qué se trata (el texto lo escribe el negocio). */
+function Promocion() {
+  const db = useDB()
+  const [abierta, setAbierta] = useState(false)
+  if (!db.config.promoActiva) return null
+  return (
+    <>
+      <button type="button" className="promo" aria-haspopup="dialog" onClick={() => setAbierta(true)}>
+        <Icono n="regalo" t={20} /> Promoción del mes <Icono n="desplegar" t={16} />
+      </button>
+      {abierta && (
+        <Hoja titulo="Promoción del mes" onCerrar={() => setAbierta(false)}>
+          <p className="promo-texto">{db.config.promoTexto}</p>
+        </Hoja>
+      )}
+    </>
   )
 }
 
@@ -367,6 +401,7 @@ function SinMenu() {
         <p>{db.config.publicacionActiva ? `${elMenu} sale ${aLas(db.config.horaPublica)}` : `${elMenu} aparece aquí apenas esté listo.`}</p>
       </div>
       <button type="button" className="btn pri grande portada-cta" onClick={() => aviso('Listo. En la versión final te llega el aviso al celular apenas se publique.')}><Icono n="campana" /> Avisarme cuando salga</button>
+      <Promocion />
     </Portada>
   )
 }
@@ -386,6 +421,7 @@ function Vehiculo() {
           <div className="datos-portada"><span><Icono n="reloj" t={16} /> El siguiente menú sale {aLas(db.config.horaPublica)}</span></div>
         )}
         <Puntos titulo="Dónde encontrarnos" />
+        <Promocion />
       </Portada>
       <h2>Disponible ahora en el vehículo</h2>
       {categorias(db).map(c => ({ ...c, platos: quedan.filter(x => x.plato.categoriaId === c.id) })).filter(c => c.platos.length).map((c, i) => (

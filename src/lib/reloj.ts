@@ -2,12 +2,21 @@
 // cerrar la venta y pasar al siguiente día. Lo ejecutan el navegador (demo sin servidor) y el servidor.
 import type { Config, DB, Momento } from './types.js'
 import { aFecha, diaHabilAnterior, esHabil, iso, siguienteHabil } from './fechas.js'
-import { cambiarMomento, menuDe, porEntregar, repetirMenu, salirAlPunto, avanzar, cerrarReservas } from './reglas.js'
+import { cambiarMomento, menuDe, porEntregar, repetirMenu, salirAlPunto, llegarAlPunto, avanzar, cerrarReservas } from './reglas.js'
 
+/** Valores de partida de lo que se configura desde la intranet. Si a una base le falta alguno, se completa solo. */
 export const AJUSTES = {
-  cierreAuto: true, salidaAuto: true, minutosSalida: 30, entregaAuto: true, repetirMenu: true,
+  cierreAuto: true, salidaAuto: true, minutosSalida: 30, llegadaAuto: true, entregaAuto: true, repetirMenu: true,
   portadaTitulo: '¡Degusta la comida de TALARA!',
   portadaTexto: 'Menú del día recién hecho. Reserva en un minuto, te lo llevamos a tu oficina y pagas al recibir.',
+  promoActiva: true,
+  promoTexto: 'Cada mes premiamos a nuestros clientes con un sorteo. Reserva tu menú y participa. El detalle y el ganador del mes los publicamos aquí y en el grupo de WhatsApp.',
+  formasPago: ['Efectivo', 'Yape 991633186', 'Tarjeta de Alimentos', 'Tarjetas de crédito y débito'],
+  razonSocial: 'En trámite', ruc: 'En trámite', direccion: 'Calle Madrid 304 – Urb. Mayorazgo – ATE', correo: 'talara4526@gmail.com',
+  usuarios: [
+    { id: 1, nombre: 'Santiago Martínez', perfil: 'Administrador' as const, celular: '902426127' },
+    { id: 2, nombre: 'Santiago Martínez', perfil: 'Operador' as const, celular: '902426127' },
+  ],
 }
 
 const pad = (n: number) => String(n).padStart(2, '0')
@@ -47,7 +56,7 @@ function completar(db: DB) {
   let cambio = false
   for (const [k, v] of Object.entries(AJUSTES)) {
     if ((db.config as unknown as Record<string, unknown>)[k] === undefined) {
-      (db.config as unknown as Record<string, unknown>)[k] = v
+      (db.config as unknown as Record<string, unknown>)[k] = structuredClone(v)
       cambio = true
     }
   }
@@ -76,7 +85,7 @@ function cerrarDia(db: DB) {
 function proximoCambio(db: DB, ahora: Date) {
   const c = db.config
   const hoy = iso(ahora)
-  const horas = [c.horaCierre, c.vehiculoHasta, c.horaPublica, ...db.puntos.map(p => restarMinutos(p.hora, c.minutosSalida))]
+  const horas = [c.horaCierre, c.vehiculoHasta, c.horaPublica, ...db.puntos.flatMap(p => [restarMinutos(p.hora, c.minutosSalida), p.hora])]
   const manana = instante(hoy, '00:00')
   manana.setDate(manana.getDate() + 1)
   const futuros = [...horas.map(h => instante(hoy, h)), manana].filter(t => t > ahora)
@@ -116,6 +125,10 @@ export function automatizar(db: DB, ahora = new Date()): boolean {
     }
     if (c.salidaAuto && db.fecha === dia && db.momento === 'vehiculo') {
       for (const p of db.puntos) if (horaDeReloj(ahora) >= restarMinutos(p.hora, c.minutosSalida) && salirAlPunto(db, p.id)) cambio = true
+    }
+    // A la hora de cada punto, lo que iba en camino pasa a «Llegó a tu destino».
+    if (c.llegadaAuto && db.fecha === dia && db.momento === 'vehiculo') {
+      for (const p of db.puntos) if (horaDeReloj(ahora) >= p.hora && llegarAlPunto(db, p.id)) cambio = true
     }
   }
   const proximo = proximoCambio(db, ahora)

@@ -5,7 +5,6 @@ import { entrarEquipo, faltaEnServidor, salirEquipo, useDB, useEquipo, useModo }
 import { fechaLarga, hora12 } from '../../lib/fechas'
 import type { Perfil } from '../../lib/types'
 import { Cocina, Hoy, Pedidos } from './Operacion'
-import Reparto from './Reparto'
 import Venta from './Venta'
 import MenuDia from './MenuDia'
 import Carta from './Carta'
@@ -20,7 +19,6 @@ const PAGINAS: Pagina[] = [
   { ruta: 'carta', nombre: 'Platos y precios', corto: 'Platos', icono: 'carta', admin: true, el: Carta },
   { ruta: 'pedidos', nombre: 'Pedidos', icono: 'lista', el: Pedidos },
   { ruta: 'cocina', nombre: 'Cocina', icono: 'olla', el: Cocina },
-  { ruta: 'reparto', nombre: 'Reparto', icono: 'reparto', el: Reparto },
   { ruta: 'venta', nombre: 'Venta en vehículo', corto: 'Venta', icono: 'venta', el: Venta },
   { ruta: 'impresion', nombre: 'Impresión', icono: 'impresora', el: Impresion },
   { ruta: 'premios', nombre: 'Sorteos y premios', icono: 'regalo', admin: true, el: Premios },
@@ -31,7 +29,8 @@ const PAGINAS: Pagina[] = [
   { ruta: 'configuracion', nombre: 'Configuración', icono: 'ajustes', admin: true, el: Configuracion },
 ]
 // En el celular van a la mano las tareas de cada quien; el resto está en “Más”.
-const EN_BARRA: Record<Perfil, string[]> = { Administrador: ['', 'menu', 'carta', 'pedidos'], Operador: ['', 'pedidos', 'reparto', 'venta'] }
+const EN_BARRA: Record<Perfil, string[]> = { Administrador: ['', 'menu', 'carta', 'pedidos'], Operador: ['', 'pedidos', 'impresion', 'venta'] }
+const NOMBRE_PERFIL: Record<Perfil, string> = { Administrador: 'Administrador', Operador: 'Operario' }
 const MOMENTOS = { abierto: 'Reservas abiertas', vehiculo: 'Venta en el vehículo', previo: 'Menú sin publicar', cerrado: 'Venta del día terminada' }
 
 const leerPerfil = () => { try { return sessionStorage.getItem('talara-perfil') as Perfil | null } catch { return null } }
@@ -79,8 +78,8 @@ export default function Intranet() {
             ) : <p className="tenue">En la demo entras con un toque. En la versión final, cada persona tiene su usuario y clave.</p>}
             {error && <p className="error" role="alert">{error}</p>}
             {faltaEnServidor() === 'CLAVE_EQUIPO' && <p className="nota">Para compartir los datos falta crear la variable CLAVE_EQUIPO en Vercel.</p>}
-            <button type="submit" className="btn pri grande">Entrar como administradora</button>
-            <button type="button" className="btn sec grande" onClick={() => void ingresar('Operador')}>Entrar como operador</button>
+            <button type="submit" className="btn pri grande">Entrar como administrador</button>
+            <button type="button" className="btn sec grande" onClick={() => void ingresar('Operador')}>Entrar como operario</button>
           </form>
         )}
       </main>
@@ -88,6 +87,9 @@ export default function Intranet() {
   }
 
   const visibles = PAGINAS.filter(p => perfil === 'Administrador' || !p.admin)
+  // Quién entra se lee de Configuración → Usuarios (el primero con ese perfil).
+  const usuario = db.config.usuarios.find(u => u.perfil === perfil)
+  const quien = usuario ? usuario.nombre : NOMBRE_PERFIL[perfil]
   const enlace = (p: Pagina, corto = false) => (
     <NavLink key={p.ruta} to={`/equipo${p.ruta ? `/${p.ruta}` : ''}`} end onClick={() => setMas(false)}>
       <Icono n={p.icono} /><span>{(corto && p.corto) || p.nombre}</span>
@@ -103,7 +105,7 @@ export default function Intranet() {
       <div className="intra-cuerpo">
         <header className="intra-cab">
           <div><b>Atención: {fechaLarga(db.fecha)}</b><small><span className={`punto ${db.momento}`} /> {MOMENTOS[db.momento]}{db.momento === 'abierto' ? ` · cierran ${hora12(db.config.horaCierre)}` : ''}{db.simulado ? ' · simulado' : ''}</small></div>
-          <button className="btn sec chico" aria-label={`Salir (${perfil})`} onClick={salir}><Icono n="salir" t={16} /> <span>{perfil}</span></button>
+          <button className="btn sec chico" aria-label={`Salir (${quien})`} onClick={salir}><Icono n="salir" t={16} /> <span>{quien}</span></button>
         </header>
         <main>
           <Routes key={ruta}>

@@ -53,7 +53,7 @@ function Formas() {
           <article key={f.id} className={`tarjeta forma-admin ${f.activa ? '' : 'apagada'}`}>
             <header><h2>{f.nombre}</h2><strong>{soles(f.precio)}</strong></header>
             <p className="partes">{f.especial && <em className="sello-especial">Especial</em>}{f.partes.map((c, i) => <span key={i}>{categoriaDe(db, c)?.nombre}</span>)}{f.bebida && <span>{db.config.bebida}</span>}</p>
-            <p className="tenue">{f.agregados ? 'Se le pueden sumar extras' : 'Sin extras'} · {f.premia ? 'suma para el menú gratis' : 'no suma para el menú gratis'}</p>
+            <p className="tenue">{f.agregados ? 'Se le pueden sumar adicionales' : 'Sin adicionales'} · {f.premia ? 'entra en el premio del mes' : 'no entra en el premio del mes'}</p>
             <footer>
               <label className="interruptor"><input type="checkbox" checked={f.activa} onChange={() => decir(ejecutar(d => guardarFormula(d, { ...f, activa: !f.activa })))} /><i />{f.activa ? 'Visible en la web' : 'Oculto'}</label>
               <button className="btn sec chico" onClick={() => setEditando(f)}><Icono n="lapiz" t={16} /> Editar</button>
@@ -97,8 +97,8 @@ function EditorForma({ inicial, onCerrar }: { inicial: Borrador; onCerrar: () =>
         </fieldset>
         <label className="casilla-linea"><input type="checkbox" checked={f.bebida} onChange={e => setF({ ...f, bebida: e.target.checked })} /> Incluye bebida: {db.config.bebida}</label>
         <label className="casilla-linea"><input type="checkbox" checked={f.especial} onChange={e => setF({ ...f, especial: e.target.checked })} /> Es un especial (se destaca en la web)</label>
-        <label className="casilla-linea"><input type="checkbox" checked={f.agregados} onChange={e => setF({ ...f, agregados: e.target.checked })} /> Deja sumar extras (“¿Algo más?”)</label>
-        <label className="casilla-linea"><input type="checkbox" checked={f.premia} onChange={e => setF({ ...f, premia: e.target.checked })} /> Cuenta para el menú gratis</label>
+        <label className="casilla-linea"><input type="checkbox" checked={f.agregados} onChange={e => setF({ ...f, agregados: e.target.checked })} /> Deja sumar adicionales (“¿Algo más?”)</label>
+        <label className="casilla-linea"><input type="checkbox" checked={f.premia} onChange={e => setF({ ...f, premia: e.target.checked })} /> Entra en el premio del mes (sorteos)</label>
         <p className="nota">{f.partes.length ? `El cliente elegirá: ${textoPartes(db, f.partes)}.${f.bebida ? ` Incluye ${db.config.bebida}.` : ''} Paga ${soles(f.precio || 0)}.` : 'Elige al menos una sección.'}</p>
         <button className="btn pri grande">Guardar</button>
       </form>

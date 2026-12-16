@@ -19,7 +19,9 @@ export function TextoPrivacidad() {
   const db = useDB()
   return (
     <>
-        <p className="nota">Borrador para revisión: falta la razón social, RUC, dirección y correo del negocio, y la conformidad de un asesor legal.</p>
+        <p className="nota">Borrador para revisión: la razón social y el RUC están en trámite y falta la conformidad de un asesor legal.</p>
+        <h2>Quién es el responsable</h2>
+        <p>TALARA! · Razón social: {db.config.razonSocial} · RUC: {db.config.ruc}<br />{db.config.direccion}<br />{db.config.correo}</p>
         <h2>Qué datos pedimos</h2>
         <p>Nombre, celular, edificio de entrega y las indicaciones que escribas. Guardamos en tu navegador un identificador para reconocerte la próxima vez.</p>
         <h2>Para qué los usamos</h2>
@@ -44,6 +46,7 @@ export function Reclamos() {
     const r = await accion('registrarReclamo', f)
     if (r.ok) { setCodigo(r.valor); setError('') } else setError(r.error)
   }
+  const db = useDB()
   return (
     <Marco volver="/">
       {codigo ? (
@@ -56,7 +59,7 @@ export function Reclamos() {
       ) : (
         <form className="formulario" onSubmit={enviar} noValidate>
           <h1>Libro de Reclamaciones</h1>
-          <p className="nota">Borrador para revisión: faltan la razón social, RUC y dirección que exige Indecopi.</p>
+          <p className="nota">Borrador para revisión. Proveedor: TALARA! · Razón social: {db.config.razonSocial} · RUC: {db.config.ruc} · {db.config.direccion}. La razón social y el RUC están en trámite.</p>
           <fieldset>
             <legend>¿Qué quieres registrar?</legend>
             <div className="edificios">
@@ -67,7 +70,7 @@ export function Reclamos() {
           <label className="campo">Nombre completo<input {...campo('nombre')} autoComplete="name" /></label>
           <label className="campo">DNI o carné de extranjería<input {...campo('documento')} inputMode="numeric" /></label>
           <label className="campo">Celular o correo<input {...campo('contacto')} /></label>
-          <label className="campo"><span>Código de pedido <span className="tenue">(si tienes)</span></span><input {...campo('pedido')} placeholder="TAL-XXXX" /></label>
+          <label className="campo"><span>N.° de pedido y fecha <span className="tenue">(si los tienes)</span></span><input {...campo('pedido')} placeholder="Ej.: 20, del lunes 4" /></label>
           <label className="campo">Detalle<textarea rows={4} {...campo('detalle')} /></label>
           <label className="campo">¿Qué solicitas?<textarea rows={2} {...campo('solicita')} /></label>
           {error && <p className="error" role="alert">{error}</p>}

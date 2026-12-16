@@ -1,21 +1,21 @@
 // Datos de partida: platos, precios, puntos y edificios de 02_datos_prueba.sql. Personas y pedidos ficticios.
-// Los postres, algunos platos y las formas de pedir con postre son ejemplos para mostrar lo configurable.
+// Solo hay tres formas de pedir (Menú completo, Solo segundo, Solo entrada) y los adicionales; todo se cambia desde la intranet.
 import type { DB, Plato } from './types.js'
 import { diaHabilAnterior, siguienteHabil } from './fechas.js'
 import { AJUSTES, automatizar, segunReloj } from './reloj.js'
 import { anular, registrarPedido, type Comida } from './reglas.js'
 
-export const VERSION = 13
-/** Navegador ficticio de la clienta frecuente (para mostrar fidelidad en la demo). */
+export const VERSION = 14
+/** Navegador ficticio de una clienta frecuente (para ver cómo la web la reconoce en la demo). */
 export const TOKEN_FRECUENTE = 'demo-frecuente'
 
-const ENTRADA = 1, FONDO = 2, POSTRE = 3, EXTRA = 4, ESPECIAL = 5
+const ENTRADA = 1, FONDO = 2, EXTRA = 3
 
 export function crearBaseInicial(): DB {
   const config = {
-    umbral: 5, fidelidad: true, premioCada: 10, horaPublica: '16:00', horaCierre: '11:00', vehiculoHasta: '14:00', whatsapp: '',
+    umbral: 5, fidelidad: false, premioCada: 10, horaPublica: '16:00', horaCierre: '11:00', vehiculoHasta: '14:00', whatsapp: '991633186',
     publicacionActiva: true, bebida: 'Refresco del día', tituloHoy: 'Menú de hoy', tituloManana: 'Menú de mañana', tituloOtro: 'Menú del {día}',
-    ...AJUSTES,
+    ...structuredClone(AJUSTES),
   }
   // El día que toca atender según la hora; los pedidos de ejemplo se cargan con las reservas abiertas.
   const { fecha } = segunReloj(config, new Date())
@@ -24,18 +24,12 @@ export function crearBaseInicial(): DB {
     categorias: [
       { id: ENTRADA, nombre: 'Entrada', orden: 1, agregado: false },
       { id: FONDO, nombre: 'Plato de fondo', orden: 2, agregado: false },
-      { id: POSTRE, nombre: 'Postre', orden: 3, agregado: false },
-      { id: ESPECIAL, nombre: 'Especial del día', orden: 4, agregado: false },
-      { id: EXTRA, nombre: 'Extras', orden: 5, agregado: true },
+      { id: EXTRA, nombre: 'Adicionales', orden: 3, agregado: true },
     ],
     formulas: [
       { id: 1, nombre: 'Menú completo', precio: 13, partes: [ENTRADA, FONDO], agregados: true, premia: true, activa: true, bebida: true, especial: false },
-      { id: 2, nombre: 'Menú con postre', precio: 15, partes: [ENTRADA, FONDO, POSTRE], agregados: true, premia: true, activa: true, bebida: true, especial: false },
-      { id: 3, nombre: 'Solo segundo', precio: 11, partes: [FONDO], agregados: true, premia: false, activa: true, bebida: false, especial: false },
-      { id: 4, nombre: 'Segundo con postre', precio: 13, partes: [FONDO, POSTRE], agregados: true, premia: false, activa: true, bebida: false, especial: false },
-      { id: 5, nombre: 'Solo entrada', precio: 4, partes: [ENTRADA], agregados: false, premia: false, activa: true, bebida: false, especial: false },
-      // Un especial se ofrece solo los días en que su plato está en el menú.
-      { id: 6, nombre: 'Especial de la casa', precio: 18, partes: [ESPECIAL], agregados: true, premia: false, activa: true, bebida: true, especial: true },
+      { id: 2, nombre: 'Solo segundo', precio: 11, partes: [FONDO], agregados: true, premia: false, activa: true, bebida: false, especial: false },
+      { id: 3, nombre: 'Solo entrada', precio: 4, partes: [ENTRADA], agregados: false, premia: false, activa: true, bebida: false, especial: false },
     ],
     platos: [], edificios: [], menus: [], menuPlatos: [], clientes: [], dispositivos: [], pedidos: [], tickets: [], fidelidad: [], premios: [],
     alertas: [], visitas: [], reclamos: [], historico: [],
@@ -63,14 +57,10 @@ export function crearBaseInicial(): DB {
   const fetuchini = plato('Fetuchini chifa cau cau', FONDO, 'Pastas', 'fetuchini')
   plato('Ensalada rusa con pollo al horno', FONDO, 'Ligeros', 'rusa')
   const aji = plato('Ají de gallina', FONDO, 'Pollo', 'aji-gallina')
-  const mazamorra = plato('Mazamorra morada', POSTRE, 'Clásicos', 'mazamorra')
-  const leche = plato('Arroz con leche', POSTRE, 'Clásicos', 'arroz-leche')
-  const gelatina = plato('Gelatina de fresa', POSTRE, 'Frescos', 'gelatina')
   const filete = plato('Filete de pollo adicional', EXTRA, 'Para acompañar', 'filete', { precio: 4, descripcion: 'En envase aparte' })
   const chicha = plato('Vaso extra de refresco', EXTRA, 'Bebidas', 'chicha', { precio: 3 })
   const arrozExtra = plato('Porción de arroz', EXTRA, 'Para acompañar', undefined, { precio: 3 })
   const huevo = plato('Huevo frito', EXTRA, 'Para acompañar', undefined, { precio: 2 })
-  const jalea = plato('Jalea de pescado', ESPECIAL, 'Pescado', 'chicharron', { descripcion: 'Con yuca, salsa criolla y ají' })
 
   ;[[1, '373'], [1, '335'], [1, '325']].forEach(([p, n], i) => db.edificios.push({ id: i + 1, puntoId: p as number, nombre: `Olguín ${n}`, activo: true }))
   ;['250', '254'].forEach((n, i) => db.edificios.push({ id: 4 + i, puntoId: 2, nombre: `Derby ${n}`, activo: true }))
@@ -87,10 +77,8 @@ export function crearBaseInicial(): DB {
   arroz.forEach(p => cargar(p, 10))
   estofado.forEach(p => cargar(p, 8))
   cargar(lomo, 14); cargar(chicharron, 10); cargar(caucau, 7); cargar(fetuchini, 8); cargar(aji, 12)
-  cargar(mazamorra, 25); cargar(leche, 20); cargar(gelatina, 15)
   cargar(filete, 10); cargar(chicha, 20); cargar(arrozExtra, 15); cargar(huevo, 15)
-  cargar(jalea, 10)
-  db.seq = { platos: db.platos.length, edificios: 5, menus: 1, menuPlatos: db.menuPlatos.length, puntos: 2, categorias: 5, formulas: 6 }
+  db.seq = { platos: db.platos.length, edificios: 5, menus: 1, menuPlatos: db.menuPlatos.length, puntos: 2, categorias: 3, formulas: 3 }
 
   const c = (formulaId: number, platos: number[], agregados: number[] = []): Comida =>
     ({ formulaId, platos: platos.map(p => mp[p]), agregados: agregados.map(p => mp[p]) })
@@ -98,23 +86,22 @@ export function crearBaseInicial(): DB {
     ['Ana Torres', 1, [c(1, [causa, arroz[1]])]],
     ['Pedro Ruiz', 2, [c(1, [palta, lomo]), c(1, [causa, lomo])]],
     ['Luis Campos', 1, [c(1, [tequenos, chicharron])], 'Sin ají, por favor'],
-    ['Carla Díaz', 4, [c(2, [fresca, caucau, mazamorra], [filete])]],
+    ['Carla Díaz', 4, [c(1, [fresca, caucau], [filete])]],
     ['Jorge Salas', 5, [c(1, [huancaina, estofado[0]], [chicha])]],
-    ['Rosa Medina', 2, [c(1, [tequenos, arroz[0]]), c(2, [palta, arroz[2], leche])]],
-    ['Diego Paredes', 4, [c(3, [aji])]],
-    ['Lucía Vargas', 3, [c(4, [caucau, gelatina])]],
+    ['Rosa Medina', 2, [c(1, [tequenos, arroz[0]]), c(1, [palta, arroz[2]])]],
+    ['Diego Paredes', 4, [c(2, [aji]), c(3, [fresca])]],
+    ['Lucía Vargas', 3, [c(2, [caucau])]],
     ['Marco León', 1, [c(1, [fresca, lomo]), c(1, [causa, chicharron]), c(1, [tequenos, fetuchini])]],
     ['Elena Soto', 5, [c(1, [palta, estofado[1]])]],
-    ['Raúl Ortiz', 4, [c(3, [lomo], [huevo])]],
-    ['Sofía Ríos', 1, [c(2, [tequenos, aji, mazamorra])]],
+    ['Raúl Ortiz', 4, [c(2, [lomo], [huevo])]],
+    ['Sofía Ríos', 1, [c(1, [tequenos, aji])]],
   ]
   const hechos = gente.map(([nombre, edificioId, comidas, observaciones], i) =>
     registrarPedido(db, {
-      origen: 'web', nombre, celular: `9000000${String(i + 1).padStart(2, '0')}`, edificioId, comidas, observaciones,
+      origen: 'web', nombre, celular: `9000000${String(i + 1).padStart(2, '0')}`, edificioId, comidas, observaciones, pago: config.formasPago[0],
       puntoId: edificioId <= 3 ? 1 : 2, dispositivo: i === 0 ? TOKEN_FRECUENTE : `demo-${i}`,
     }))
   anular(db, hechos[9].id, 'cliente', 'Cambio de planes')
-  db.fidelidad = [{ clienteId: hechos[0].clienteId!, acumulados: 7, disponibles: 1 }]
   db.tickets.slice(0, 6).forEach(t => { t.impresiones = 1 })
   // Ganadora de ejemplo para probar el premio: al pedir con este celular, el menú sale gratis.
   let finPremio = fecha

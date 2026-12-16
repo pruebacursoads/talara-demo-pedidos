@@ -25,7 +25,7 @@ const TRAZOS = {
   regalo: 'M4 11h16v9H4zM3 7h18v4H3zM12 7v13M12 7C10.5 3 6 3 7 6s5 1 5 1zm0 0c1.5-4 6-4 5-1s-5 1-5 1z', pulso: 'M3 12h4l2-6 4 12 2-6h6',
   lapiz: 'M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4', arriba: 'M12 19V5M6 11l6-6 6 6', abajo: 'M12 5v14M6 13l6 6 6-6',
   desplegar: 'M6 9l6 6 6-6',
-  paleta: 'M12 3a9 9 0 1 0 0 18c1.2 0 1.9-1 1.9-1.9 0-.9-.8-1.3-.8-2.2 0-1 .8-1.7 1.8-1.7H17a4 4 0 0 0 4-4C21 6.6 17 3 12 3zM7.5 12h.01M9.5 8h.01M14.5 7.5h.01',
+  calendario: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4',
 }
 export type IconoNombre = keyof typeof TRAZOS
 export function Icono({ n, t = 20 }: { n: IconoNombre; t?: number }) {
@@ -84,7 +84,9 @@ export function Avisos({ children }: { children: ReactNode }) {
 /** Contacto directo: abre el chat del negocio con el mensaje escrito. No usa la API de WhatsApp: no tiene costo. */
 export function BotonWhatsApp({ config, mensaje, children, className = 'btn sec' }: { config: Config; mensaje: string; children?: ReactNode; className?: string }) {
   const aviso = useAviso()
-  const numero = config.whatsapp.replace(/\D/g, '')
+  // Con 9 dígitos (celular de Perú) se antepone el código del país.
+  const digitos = config.whatsapp.replace(/\D/g, '')
+  const numero = digitos.length === 9 ? `51${digitos}` : digitos
   const contenido = <><Icono n="chat" />{children}</>
   if (!numero) {
     return (

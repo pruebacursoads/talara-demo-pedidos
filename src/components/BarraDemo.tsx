@@ -19,7 +19,10 @@ export function BarraDemo() {
   // En la demo compartida los controles cambian lo que ven todos: solo con la clave del equipo.
   if (!ruta.startsWith('/equipo') || (compartido && !equipo)) return null
   const reiniciar = () => {
-    if (compartido && !window.confirm('Se borran los pedidos y cambios de todos los equipos. ¿Seguimos?')) return
+    // Borra TODO (también los menús programados): en la demo compartida se pide escribir una palabra para confirmar.
+    const programados = db.menus.filter(m => m.fecha > db.fecha).length
+    const aviso = `Se borran los pedidos, los platos, los menús${programados ? ` (${programados} programados)` : ''} y todos los cambios${compartido ? ' de todos los equipos' : ''}. No se puede deshacer.`
+    if (compartido ? window.prompt(`${aviso}\n\nEscribe REINICIAR para confirmar.`)?.trim().toUpperCase() !== 'REINICIAR' : !window.confirm(`${aviso} ¿Seguimos?`)) return
     reiniciarDemo()
     ir('/equipo')
   }
@@ -38,7 +41,7 @@ export function BarraDemo() {
               {PALETAS.map(p => <option key={p.id} value={p.id}>{p.nombre}{p.id === 'aji' ? ' (recomendada)' : ''}</option>)}
             </select>
           </label>
-          <label>Momento del día
+          <label title="Solo para ver la web en otro momento del día. Vuelve a «Automático» para seguir la hora real.">Momento del día
             <select value={db.simulado ? db.momento : 'auto'} onChange={e => ejecutar(d => simular(d, e.target.value as Momento | 'auto'))}>
               <option value="auto">Automático (según la hora)</option>
               <option value="abierto">Simular: reservas abiertas</option>
