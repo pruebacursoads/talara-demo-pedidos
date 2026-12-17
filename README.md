@@ -21,36 +21,31 @@ Es una solución para la demo: toda la base es un solo documento con número de 
 ## Qué se puede probar
 
 **Web del cliente**
-- Título según el día ("Menú de hoy", "Menú de mañana", "Menú del lunes").
-- Menú con fotos: se elige la forma de pedir en una lista desplegable (menú completo, especial de la casa, con postre, solo segundo…) y luego cada plato en una franja deslizable, con filtro por tipo y opción de ver todos.
-- Agregados con cantidad, stock visible cuando quedan pocos; presas, edificios y filtros en listas desplegables, para que no crezca la pantalla.
-- Premio de sorteo: al escribir el celular ganador, el menú del día sale gratis. Para probar: **955555555**.
-- Datos en una sola pantalla, código `TAL-XXXX`, constancia en PDF, anulación total o por ticket hasta la hora de cierre.
-- Seguimiento del pedido: Reservado → En cocina → En camino → Llegó a tu edificio → Entregado.
-- Menú gratis por fidelidad, vista de la notificación, botón de contacto por WhatsApp.
+- Portada con el menú del día, «Promoción del mes» y dónde encontrar el vehículo.
+- Se elige la forma de pedir (menú completo, solo segundo o solo entrada), cada plato y los adicionales. Stock visible cuando quedan pocos.
+- Datos en una sola pantalla, con forma de pago. Se paga al recibir.
+- Confirmación con N.° de pedido y N.° de ticket, documento en PDF y anulación hasta la hora de cierre.
+- Seguimiento: Reservado → En cocina → En camino → Llegó a tu destino → Entregado.
+- Premio de sorteo: al escribir el celular ganador, el menú sale gratis. Para probar: **955555555**.
 - Política de privacidad y Libro de Reclamaciones (borradores por completar con los datos del negocio).
 
-**Intranet** (dirección aparte, `/equipo`; la web del cliente no la enlaza. En la demo se entra con un toque como administradora u operador)
-- **Carta y precios:** partes del menú, platos con foto y presas, y menús y especiales (qué lleva cada uno, cuánto cuesta, si incluye bebida y si se destaca). Todo editable por la administradora.
-- **Sorteos y premios:** registrar a quien ganó, por cuántos días y desde cuándo; muestra cuánto ha usado.
-- **Monitoreo:** alertas de servidor y base de datos con la decisión sugerida (datos de ejemplo en la demo).
-- **Configuración:** títulos del menú, bebida, hora de publicación (se puede apagar), promoción, horarios y puntos.
-- **Menú del día:** por partes, con porciones y "Se acabó" en un toque; los platos se agregan desde un buscador.
-- **Reparto:** un toque avisa a todos los clientes de un punto o de un edificio. Opcionalmente la llegada se marca sola con la ubicación del celular, mientras esa pantalla esté abierta.
-- Hoy, Pedidos, Cocina, Venta en vehículo, Impresión de tickets de 80 mm, Clientes, Reportes, Reclamaciones y Configuración.
-- El operador solo ve lo necesario para atender.
+**Intranet** (dirección aparte, `/equipo`; la web del cliente no la enlaza)
+- **Hoy:** totales, pendientes de venta y en qué momento va el día.
+- **Menú del día:** calendario para programar el menú de cada fecha, copiarlo a otros días y marcar «Se acabó».
+- **Platos y precios:** platos con foto y presas, adicionales y formas de pedir.
+- **Pedidos, Cocina, Venta en vehículo e Impresión** de tickets de 80 mm, incluido el ticket ANULADO.
+- **Sorteos y premios, Clientes, Reportes, Reclamaciones, Monitoreo** (con datos de ejemplo) y **Configuración**.
+- El operario solo ve lo necesario para atender.
 
-**Botón «Colores»** (cabecera de la web del cliente): muestra la web con las tres propuestas de color para decidir con cuál quedarse. Cada quien lo ve en su equipo. También se puede compartir un enlace ya pintado: `?paleta=aji`, `?paleta=brasa` o `?paleta=mar` antes del `#`. Es un control de la demo: se quita en la versión final.
-
-**Controles de la demo** (barra superior de la intranet): paleta de colores, momento del día (automático o simulado), cliente frecuente y reinicio de datos.
+**Controles de la demo** (barra superior de la intranet): paleta de colores, momento del día (automático o simulado), cliente frecuente y reinicio de datos. Se quitan en la versión final.
 
 ## Lo que pasa solo
 
-Con la hora de Lima, de lunes a viernes (se apaga en Configuración):
+Con la hora de Lima, de lunes a viernes. Cada paso se apaga en Configuración:
 
 - 16:00 sale el menú del día siguiente; si nadie lo preparó, se repite el último.
 - 11:00 se cierran las reservas y los pedidos pasan a cocina.
-- 30 minutos antes de cada entrega, aviso "En camino".
+- 30 minutos antes de la hora de cada punto se muestra «En camino», y a su hora, «Llegó a tu destino».
 - 14:00 termina la venta en el vehículo y lo enviado queda como entregado.
 
 La lógica está en `src/lib/reloj.ts`. No hay un proceso programado: se pone al día cuando alguien abre la web o la intranet.
@@ -59,16 +54,13 @@ La lógica está en `src/lib/reloj.ts`. No hay un proceso programado: se pone al
 
 Están en `src/lib/reglas.ts` y sirven como especificación funcional.
 
-- Una **forma de pedir** es un precio más las partes que lleva. Solo se ofrece si hay stock de todas; así un especial aparece solo los días en que su plato está en el menú.
-- Precios de ejemplo: menú completo S/ 13, solo segundo S/ 11, solo entrada S/ 4, filete adicional S/ 4. Los precios con postre (S/ 15 y S/ 13) y el especial de la casa (S/ 18) son **inventados** y están por definir.
+- Una **forma de pedir** es un precio más las partes que lleva. Solo se ofrece si hay stock de todas.
+- Menú completo S/ 13, solo segundo S/ 11, solo entrada S/ 4, filete de pollo adicional S/ 4. Los demás adicionales llevan precios de ejemplo.
 - Reservas hasta las 11:00 del día de entrega; venta en el vehículo de 11:00 a 14:00.
-- Sin adelanto: se paga al recibir. No se pide correo.
-- La bebida es "Refresco del día" (texto configurable).
-- Entrega por punto: Olguín / QUBO 12:00 y Derby / Lima Central Tower 12:30.
-- Cada 10 menús entregados, 1 gratis (cuentan las formas marcadas para ello).
-- No se vende más de lo que hay. Cada comida es un ticket.
-- Al cerrar las reservas, los pedidos pasan solos a cocina.
-- El cliente se reconoce por un identificador en su navegador, nunca por escribir un teléfono. Única excepción: el premio de un sorteo se busca por celular (uno por día, y el ticket sale con el nombre de quien ganó).
+- Sin adelanto y sin pedir correo.
+- Entrega: Olguín / QUBO 12:00 y Derby / Lima Central Tower 12:30.
+- No se vende más de lo que hay. Cada comida es un ticket; los números empiezan en 1 cada día.
+- El cliente se reconoce por un identificador en su navegador, nunca por escribir un teléfono. Única excepción: el premio de un sorteo se busca por celular (uno por día).
 
 Las fotos son referenciales.
 
