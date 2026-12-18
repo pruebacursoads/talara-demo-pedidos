@@ -12,7 +12,7 @@ export default function Ticket80({ t }: { t: Ticket }) {
   const { punto, texto } = lugarDe(db, p)
   return (
     <article className="ticket">
-      <header><Logo alto={30} /><span>{fechaCorta(t.fecha)}</span></header>
+      <header><Logo alto={52} /><span>{fechaCorta(t.fecha)}</span></header>
       <p className="ticket-num">Ticket N.° {t.numero}</p>
       {t.anulado && <p className="ticket-sello">ANULADO</p>}
       <p className="ticket-lugar">{p.origen === 'vehiculo' ? punto.nombre : texto}<br />{p.origen === 'vehiculo' ? 'Venta en vehículo' : hora12(punto.hora)}</p>

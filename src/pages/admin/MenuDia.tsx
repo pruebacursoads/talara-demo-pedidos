@@ -1,5 +1,5 @@
 // Publicar el menú del día y ajustar el stock: la tarea diaria del negocio. El calendario sirve para programar
-// de una vez los menús de todo el mes (día por día o repitiendo uno en un rango de fechas).
+// de una vez los menús de todo el mes (día por día, repitiendo uno o asignando menús de la biblioteca) y marcar feriados.
 // Solo se ve lo que está en el menú; el resto de la carta se busca cuando hace falta.
 import { useState } from 'react'
 import Desplegable from '../../components/Desplegable'
@@ -8,10 +8,11 @@ import { Hoja, Icono, useAviso } from '../../components/ui'
 import Selector from './Selector'
 import { ejecutar, useDB } from '../../lib/store'
 import {
-  agregarAlMenu, ajustarStock, categoriaDe, categorias, copiarMenu, diasHabiles, disponible, fechaEnCurso, menuAnterior, menuDe, platosDeMenu, platosDeParte,
-  publicarMenu, quitarDelMenu, quitarMenu, textoForma, textoPartes, tituloMenu,
+  agregarAlMenu, ajustarStock, asignarMenu, borrarDeBiblioteca, categoriaDe, categorias, copiarMenu, diasHabiles, disponible, fechaEnCurso, guardarEnBiblioteca,
+  marcarFeriado, menuAnterior, menuDe, nombreLibre, platosDeMenu, platosDeParte, publicarMenu, quitarDelMenu, quitarFeriado, quitarMenu, renombrarEnBiblioteca,
+  textoForma, textoPartes, tituloMenu,
 } from '../../lib/reglas'
-import { diaSemana, esHabil, fechaCorta, fechaLarga, hora12, iso, mesAnio, siguienteHabil, soles } from '../../lib/fechas'
+import { diaSemana, esDiaDeSemana, esHabil, fechaCorta, fechaLarga, hora12, iso, mesAnio, siguienteHabil, soles } from '../../lib/fechas'
 import type { DB, Menu, Plato } from '../../lib/types'
 
 const textoGrupo = (db: DB, m: Menu) => {
@@ -196,6 +197,10 @@ function Nuevo({ fecha }: { fecha: string }) {
 /* ---------- Calendario: programar los menús de todo el mes ---------- */
 const CABECERA = ['L', 'M', 'M', 'J', 'V', 'S', 'D']
 const finDeMes = (fecha: string) => iso(new Date(Number(fecha.slice(0, 4)), Number(fecha.slice(5, 7)), 0))
+type Hojas = '' | 'copiar' | 'guardar' | 'asignar' | 'feriado'
+type Programado = { creados: number; cambiados: number; saltados: number }
+const resultado = ({ creados, cambiados, saltados }: Programado) =>
+  `Listo: ${creados} ${creados === 1 ? 'día programado' : 'días programados'}${cambiados ? `, ${cambiados} cambiados` : ''}${saltados ? `, ${saltados} ya tenían menú y no se tocaron` : ''}.`
 
 function Calendario() {
   const db = useDB()
@@ -207,7 +212,7 @@ function Calendario() {
   }
   const [elegida, setElegida] = useState(primerLibre)
   const [mes, setMes] = useState(() => elegida.slice(0, 7))
-  const [copiando, setCopiando] = useState(false)
+  const [hoja, setHoja] = useState<Hojas>('')
   const [y, m] = mes.split('-').map(Number)
   const vacias = (new Date(y, m - 1, 1).getDay() + 6) % 7
   const celdas = [...Array<null>(vacias).fill(null), ...Array.from({ length: new Date(y, m, 0).getDate() }, (_, i) => iso(new Date(y, m - 1, i + 1)))]
@@ -215,9 +220,11 @@ function Calendario() {
   const programados = porProgramar.filter(f => menuDe(db, f)).length
   const irAlMes = (paso: number) => setMes(iso(new Date(y, m - 1 + paso, 1)).slice(0, 7))
   const menu = menuDe(db, elegida)
+  const feriado = db.feriados.find(f => f.fecha === elegida)
   const futuro = elegida > db.fecha
+  const conPedidos = !!menu && db.pedidos.some(p => p.menuId === menu.id)
 
-  const nota = !menu ? 'Todavía no tiene menú. Elige los platos y toca “Programar menú”.'
+  const nota = !menu ? 'Todavía no tiene menú. Elige los platos y toca “Programar menú”, o usa uno de la biblioteca.'
     : !futuro ? 'Es el menú que se vende ahora. Aquí también puedes ajustar sus porciones.'
       : db.config.publicacionActiva ? `Programado: los clientes lo verán la tarde anterior, a las ${hora12(db.config.horaPublica)}` : 'Programado: los clientes lo verán cuando termine la venta del día anterior.'
 
@@ -235,61 +242,220 @@ function Calendario() {
           {celdas.map((f, i) => {
             if (!f) return <span key={`v${i}`} />
             const m2 = menuDe(db, f)
-            const libre = esHabil(f) && f >= db.fecha
+            const fer = db.feriados.find(x => x.fecha === f)
+            const libre = esDiaDeSemana(f) && f >= db.fecha
             return (
-              <button type="button" key={f} className={`dia ${m2 ? 'con' : ''} ${f === db.fecha ? 'hoy' : ''}`} disabled={!libre} aria-pressed={f === elegida}
-                aria-label={`${fechaLarga(f)}${m2 ? ', con menú' : libre ? ', sin menú' : ''}`} onClick={() => setElegida(f)}>
+              <button type="button" key={f} className={`dia ${m2 ? 'con' : ''} ${fer ? 'feriado' : ''} ${f === db.fecha ? 'hoy' : ''}`} disabled={!libre} aria-pressed={f === elegida}
+                aria-label={`${fechaLarga(f)}${fer ? `, feriado: ${fer.nombre}` : m2 ? `, con ${m2.nombre ?? 'menú'}` : libre ? ', sin menú' : ''}`} onClick={() => setElegida(f)}>
                 <b>{Number(f.slice(8))}</b>
                 {m2 && <i aria-hidden="true" />}
+                {fer && <small aria-hidden="true">feriado</small>}
               </button>
             )
           })}
         </div>
-        <p className="tenue leyenda"><i /> con menú programado</p>
+        <p className="tenue leyenda"><i /> con menú programado <span className="ley-feriado">feriado</span> no se atiende</p>
       </section>
 
       <h2 className="cal-dia">{fechaLarga(elegida)}</h2>
-      <p className={`nota ${menu ? 'ok' : ''}`}>{nota}</p>
-      {menu ? <Publicado key={menu.id} menu={menu} /> : <Nuevo key={elegida} fecha={elegida} />}
-      {menu && (
-        <div className="acciones">
-          <button type="button" className="btn sec" onClick={() => setCopiando(true)}><Icono n="copiar" /> Copiar a otros días</button>
+      {feriado ? (
+        <section className="tarjeta">
+          <p className="nota">Feriado: <b>{feriado.nombre}</b>. Ese día no se atiende: no lleva menú, el calendario lo salta al copiar y la web pasa sola al siguiente día de atención.</p>
           {futuro && (
-            <button type="button" className="btn enlace" onClick={() => {
-              const r = ejecutar(d => quitarMenu(d, elegida))
-              aviso(r.ok ? `Se quitó el menú del ${fechaLarga(elegida)}.` : r.error, r.ok ? 'ok' : 'mal')
-            }}>Quitar el menú de este día</button>
+            <button type="button" className="btn sec" onClick={() => {
+              const r = ejecutar(d => quitarFeriado(d, elegida))
+              aviso(r.ok ? `El ${fechaLarga(elegida)} vuelve a ser día de atención.` : r.error, r.ok ? 'ok' : 'mal')
+            }}>Sí se atiende: quitar el feriado</button>
           )}
-        </div>
+        </section>
+      ) : (
+        <>
+          <p className={`nota ${menu ? 'ok' : ''}`}>{nota}{menu?.nombre ? ` Viene de la biblioteca: ${menu.nombre}.` : ''}</p>
+          {menu ? <Publicado key={menu.id} menu={menu} /> : <Nuevo key={elegida} fecha={elegida} />}
+          <div className="acciones">
+            {!menu && db.biblioteca.length > 0 && <button type="button" className="btn sec" onClick={() => setHoja('asignar')}><Icono n="menu" /> Usar un menú de la biblioteca</button>}
+            {menu && <button type="button" className="btn sec" onClick={() => setHoja('copiar')}><Icono n="copiar" /> Copiar a otros días</button>}
+            {menu && <button type="button" className="btn sec" onClick={() => setHoja('guardar')}><Icono n="mas" /> Guardar en la biblioteca</button>}
+            {menu && futuro && (
+              <button type="button" className="btn enlace" onClick={() => {
+                const r = ejecutar(d => quitarMenu(d, elegida))
+                aviso(r.ok ? `Se quitó el menú del ${fechaLarga(elegida)}.` : r.error, r.ok ? 'ok' : 'mal')
+              }}>Quitar el menú de este día</button>
+            )}
+            {futuro && !conPedidos && <button type="button" className="btn enlace" onClick={() => setHoja('feriado')}>Marcar como feriado</button>}
+          </div>
+        </>
       )}
-      {copiando && menu && <Copiar de={elegida} onCerrar={() => setCopiando(false)} />}
+
+      <Biblioteca inicio={primerLibre()} />
+      <Feriados />
+
+      {hoja === 'copiar' && menu && (
+        <Programar titulo="Copiar este menú a otros días" inicio={siguienteHabil(elegida)} salvo={elegida} onCerrar={() => setHoja('')}
+          texto={`Se repite el menú del ${fechaLarga(elegida)}, con sus porciones, en los días de atención del rango que elijas.`}
+          hacer={(d, desde, hasta, reemplazar) => copiarMenu(d, elegida, desde, hasta, reemplazar)} />
+      )}
+      {hoja === 'asignar' && <Asignar inicio={elegida} hasta={elegida} onCerrar={() => setHoja('')} />}
+      {hoja === 'guardar' && menu && <Guardar menu={menu} onCerrar={() => setHoja('')} />}
+      {hoja === 'feriado' && <MarcarFeriado fecha={elegida} onCerrar={() => setHoja('')} />}
     </>
   )
 }
 
-function Copiar({ de, onCerrar }: { de: string; onCerrar: () => void }) {
+/** Elegir un rango de fechas y programar en cada día de atención. */
+function Programar({ titulo, texto, inicio, hasta: fin, salvo, hacer, onCerrar, children }: {
+  titulo: string; texto: string; inicio: string; hasta?: string; salvo?: string; children?: React.ReactNode
+  hacer: (d: DB, desde: string, hasta: string, reemplazar: boolean) => Programado; onCerrar: () => void
+}) {
   const db = useDB()
   const aviso = useAviso()
-  const inicio = siguienteHabil(de)
   const [desde, setDesde] = useState(inicio)
-  const [hasta, setHasta] = useState(finDeMes(inicio))
+  const [hasta, setHasta] = useState(fin ?? finDeMes(inicio))
   const [reemplazar, setReemplazar] = useState(false)
-  const dias = hasta >= desde ? diasHabiles(desde, hasta).filter(f => f !== de && f >= db.fecha) : []
-  const copiar = () => {
-    const r = ejecutar(d => copiarMenu(d, de, desde, hasta, reemplazar))
+  const dias = hasta >= desde ? diasHabiles(desde, hasta).filter(f => f !== salvo && f >= db.fecha) : []
+  const programar = () => {
+    const r = ejecutar(d => hacer(d, desde, hasta, reemplazar))
     if (!r.ok) return aviso(r.error, 'mal')
-    const { creados, cambiados, saltados } = r.valor
-    aviso(`Listo: ${creados} ${creados === 1 ? 'día programado' : 'días programados'}${cambiados ? `, ${cambiados} cambiados` : ''}${saltados ? `, ${saltados} ya tenían menú y no se tocaron` : ''}.`)
+    aviso(resultado(r.valor))
     onCerrar()
   }
   return (
-    <Hoja titulo="Copiar este menú a otros días" onCerrar={onCerrar}>
-      <p>Se repite el menú del {fechaLarga(de)}, con sus porciones, en los días de atención (lunes a viernes) del rango que elijas.</p>
+    <Hoja titulo={titulo} onCerrar={onCerrar}>
+      {children}
+      <p>{texto} Se saltan sábados, domingos y feriados.</p>
       <label className="campo">Desde<input type="date" value={desde} min={db.fecha} onChange={e => e.target.value && setDesde(e.target.value)} /></label>
       <label className="campo">Hasta<input type="date" value={hasta} min={desde} onChange={e => e.target.value && setHasta(e.target.value)} /></label>
       <label className="casilla-linea"><input type="checkbox" checked={reemplazar} onChange={e => setReemplazar(e.target.checked)} /> Cambiar también los días que ya tienen menú</label>
       <p className="nota">{dias.length ? `Se programan hasta ${dias.length} ${dias.length === 1 ? 'día' : 'días'}. Lo que ya se está vendiendo no se toca.` : 'No hay días de atención por programar en ese rango.'}</p>
-      <button type="button" className="btn pri grande" disabled={!dias.length} onClick={copiar}>Copiar a {dias.length} {dias.length === 1 ? 'día' : 'días'}</button>
+      <button type="button" className="btn pri grande" disabled={!dias.length} onClick={programar}>Programar {dias.length} {dias.length === 1 ? 'día' : 'días'}</button>
     </Hoja>
+  )
+}
+
+/* ---------- Biblioteca: menús con nombre que luego se asignan a fechas ---------- */
+const platosGuardados = (db: DB, platos: { platoId: number }[]) =>
+  platos.map(x => db.platos.find(p => p.id === x.platoId)).filter((p): p is Plato => !!p && p.activo)
+
+function Biblioteca({ inicio }: { inicio: string }) {
+  const db = useDB()
+  const aviso = useAviso()
+  const [asignando, setAsignando] = useState(0)
+  return (
+    <details className="tarjeta plegable">
+      <summary><h2>Biblioteca de menús <small>{db.biblioteca.length} {db.biblioteca.length === 1 ? 'guardado' : 'guardados'}</small></h2></summary>
+      <p className="tenue">Guarda con nombre los menús que repites (Menú A, Menú B…) y luego asígnalos a las fechas que quieras. Para guardar uno, elige en el calendario un día con menú y toca “Guardar en la biblioteca”.</p>
+      {!db.biblioteca.length && <p className="vacio">Todavía no hay menús guardados.</p>}
+      <ul className="premios-lista">
+        {db.biblioteca.map(m => {
+          const platos = platosGuardados(db, m.platos)
+          return (
+            <li key={m.id}>
+              <div>
+                <input className="nombre-punto" defaultValue={m.nombre} maxLength={40} aria-label="Nombre del menú" onBlur={e => {
+                  const v = e.target.value.trim()
+                  if (v === m.nombre) return
+                  const r = ejecutar(d => renombrarEnBiblioteca(d, m.id, v))
+                  if (!r.ok) { aviso(r.error, 'mal'); e.target.value = m.nombre }
+                }} />
+                <small>{platos.length} platos: {platos.slice(0, 4).map(p => p.nombre).join(', ')}{platos.length > 4 ? '…' : ''}</small>
+              </div>
+              <button type="button" className="btn sec chico" onClick={() => setAsignando(m.id)}>Asignar a fechas</button>
+              <button type="button" className="btn enlace chico" onClick={() => { if (window.confirm(`¿Borrar «${m.nombre}» de la biblioteca? Los días ya programados no cambian.`)) ejecutar(d => borrarDeBiblioteca(d, m.id)) }}>Borrar</button>
+            </li>
+          )
+        })}
+      </ul>
+      {asignando > 0 && <Asignar id={asignando} inicio={inicio} onCerrar={() => setAsignando(0)} />}
+    </details>
+  )
+}
+
+function Asignar({ id, inicio, hasta, onCerrar }: { id?: number; inicio: string; hasta?: string; onCerrar: () => void }) {
+  const db = useDB()
+  const [elegido, setElegido] = useState(id ?? db.biblioteca[0]?.id ?? 0)
+  const m = db.biblioteca.find(x => x.id === elegido)
+  return (
+    <Programar titulo={m ? `Asignar «${m.nombre}»` : 'Asignar un menú'} inicio={inicio} hasta={hasta} onCerrar={onCerrar}
+      texto="Se pone ese menú, con sus porciones, en los días de atención del rango que elijas."
+      hacer={(d, desde, h, reemplazar) => asignarMenu(d, elegido, desde, h, reemplazar)}>
+      {!id && <Desplegable titulo="¿Qué menú?" valor={elegido} onElegir={setElegido} opciones={db.biblioteca.map(x => ({ valor: x.id, texto: x.nombre, nota: `${platosGuardados(db, x.platos).length} platos` }))} />}
+    </Programar>
+  )
+}
+
+function Guardar({ menu, onCerrar }: { menu: Menu; onCerrar: () => void }) {
+  const db = useDB()
+  const aviso = useAviso()
+  const [nombre, setNombre] = useState(menu.nombre ?? nombreLibre(db))
+  const existe = db.biblioteca.find(x => x.nombre.toLowerCase() === nombre.trim().toLowerCase())
+  const guardar = () => {
+    const platos = db.menuPlatos.filter(x => x.menuId === menu.id).map(x => ({ platoId: x.platoId, stock: x.inicial ?? x.stock }))
+    const r = ejecutar(d => {
+      guardarEnBiblioteca(d, nombre, platos)
+      d.menus.find(x => x.id === menu.id)!.nombre = nombre.trim()
+    })
+    if (!r.ok) return aviso(r.error, 'mal')
+    aviso(existe ? `«${nombre.trim()}» se actualizó con estos platos.` : `«${nombre.trim()}» quedó en la biblioteca.`)
+    onCerrar()
+  }
+  return (
+    <Hoja titulo="Guardar en la biblioteca" onCerrar={onCerrar}>
+      <p>Se guardan los platos de este día con sus porciones, para asignarlos después a otras fechas.</p>
+      <label className="campo">Nombre del menú<input value={nombre} maxLength={40} onChange={e => setNombre(e.target.value)} placeholder="Ej.: Menú A" /></label>
+      <p className="nota">{existe ? `Ya hay un «${existe.nombre}»: sus platos se reemplazan por los de este día.` : 'Se guarda como un menú nuevo.'}</p>
+      <button type="button" className="btn pri grande" onClick={guardar}>Guardar en la biblioteca</button>
+    </Hoja>
+  )
+}
+
+/* ---------- Feriados ---------- */
+function MarcarFeriado({ fecha, onCerrar }: { fecha: string; onCerrar: () => void }) {
+  const aviso = useAviso()
+  const [nombre, setNombre] = useState('')
+  const marcar = () => {
+    const r = ejecutar(d => marcarFeriado(d, fecha, nombre))
+    if (!r.ok) return aviso(r.error, 'mal')
+    aviso(`El ${fechaLarga(fecha)} quedó como feriado.`)
+    onCerrar()
+  }
+  return (
+    <Hoja titulo="Marcar como feriado" onCerrar={onCerrar}>
+      <p>El {fechaLarga(fecha)} no se atenderá. Si tenía un menú programado, se quita.</p>
+      <label className="campo">Motivo<input value={nombre} maxLength={60} onChange={e => setNombre(e.target.value)} placeholder="Ej.: Día no laborable" /></label>
+      <button type="button" className="btn pri grande" onClick={marcar}>Marcar como feriado</button>
+    </Hoja>
+  )
+}
+
+function Feriados() {
+  const db = useDB()
+  const aviso = useAviso()
+  const [nuevo, setNuevo] = useState({ fecha: '', nombre: '' })
+  const proximos = db.feriados.filter(f => f.fecha >= db.fecha)
+  const decir = (r: { ok: boolean; error?: string }, bien: string) => aviso(r.ok ? bien : r.error!, r.ok ? 'ok' : 'mal')
+  return (
+    <details className="tarjeta plegable">
+      <summary><h2>Feriados <small>{proximos.length} próximos</small></h2></summary>
+      <p className="tenue">Esos días no se atiende: el calendario los salta al programar y la web pasa sola al siguiente día de atención. Ya vienen los feriados nacionales; agrega o quita los que cambie el Gobierno.</p>
+      <ul className="premios-lista">
+        {proximos.map(f => (
+          <li key={f.fecha}>
+            <div><b>{fechaLarga(f.fecha)}</b><small>{f.nombre}</small></div>
+            {f.fecha > db.fecha && <button type="button" className="btn enlace chico" onClick={() => decir(ejecutar(d => quitarFeriado(d, f.fecha)), 'Feriado quitado: ese día sí se atiende.')}>Quitar</button>}
+          </li>
+        ))}
+      </ul>
+      <form className="filtros" onSubmit={e => {
+        e.preventDefault()
+        const r = ejecutar(d => marcarFeriado(d, nuevo.fecha, nuevo.nombre))
+        decir(r, 'Feriado agregado.')
+        if (r.ok) setNuevo({ fecha: '', nombre: '' })
+      }}>
+        <h3>Agregar un feriado</h3>
+        <label className="campo">Fecha<input type="date" value={nuevo.fecha} min={siguienteHabil(db.fecha)} onChange={e => setNuevo({ ...nuevo, fecha: e.target.value })} /></label>
+        <input value={nuevo.nombre} maxLength={60} onChange={e => setNuevo({ ...nuevo, nombre: e.target.value })} placeholder="Motivo (ej.: Día no laborable)" aria-label="Motivo del feriado" />
+        <button className="btn sec">Agregar feriado</button>
+      </form>
+    </details>
   )
 }

@@ -614,6 +614,12 @@ th { font-size: 12.5px; color: var(--tenue); }
 .cal-rejilla .dia:disabled { opacity: 0.35; cursor: default; background: transparent; border-color: transparent; }
 .leyenda { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; font-size: 13px; }
 .leyenda i { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); display: inline-block; }
+.cal-rejilla .dia.feriado { background: repeating-linear-gradient(135deg, var(--papel) 0 6px, #f1ede4 6px 12px); border-style: dashed; }
+.cal-rejilla .dia.feriado small, .ley-feriado { font-size: 9.5px; font-weight: 700; letter-spacing: 0.02em; color: var(--acento); text-transform: uppercase; }
+.cal-rejilla .dia.feriado[aria-pressed='true'] { background: var(--tinta); }
+.cal-rejilla .dia.feriado[aria-pressed='true'] small { color: var(--fondo); }
+.ley-feriado { margin-left: 10px; border: 1px dashed var(--linea); border-radius: 6px; padding: 1px 5px; }
+.promo-premio { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; }
 .cal-dia { margin: 18px 0 6px; }
 .cal-dia::first-letter { text-transform: uppercase; }
 
@@ -633,7 +639,11 @@ th { font-size: 12.5px; color: var(--tenue); }
 .lista-editable, .usuarios { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 8px; }
 .lista-editable li { display: flex; align-items: center; gap: 6px; }
 .lista-editable input { flex: 1; min-width: 0; }
-.usuarios li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 12px; border: 1px solid var(--linea); border-radius: 14px; }
-.usuarios li > input { min-width: 0; }
-.usuarios li > input:first-child, .usuarios li > .desplegable { grid-column: 1 / -1; }
-.usuarios li > .ico { align-self: center; }
+.usuarios li { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 12px; border: 1px solid var(--linea); border-radius: 14px; }
+.usuarios li > input { min-width: 0; font-weight: 700; }
+.usuarios li > input:first-child, .usuarios li > .desplegable, .usuarios .usuario-pie { grid-column: 1 / -1; }
+.usuarios .campo { margin: 0; min-width: 0; }
+.usuarios .usuario-pie { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.usuarios li.sin-acceso { background: #f3f1ec; }
+.usuarios li.sin-acceso > input:first-child { text-decoration: line-through; color: var(--tenue); }
+@media (max-width: 420px) { .usuarios li { grid-template-columns: minmax(0, 1fr); } }

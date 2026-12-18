@@ -7,6 +7,7 @@ import { ErrorNegocio } from './types'
 import { crearBaseInicial, TOKEN_FRECUENTE, VERSION } from './seed'
 import { automatizar } from './reloj'
 import { migrar } from './migrar'
+import { fijarFeriados } from './fechas'
 import { PUBLICAS, type Publicas } from './publicas'
 
 const KEY = 'talara-demo-v2'
@@ -50,7 +51,8 @@ let celular = '' // para saber si ganó un sorteo antes de reservar
 let falta = '' // qué le falta al servidor para compartir
 
 const suscribir = (cb: () => void) => { subs.add(cb); return () => { subs.delete(cb) } }
-export const useDB = () => useSyncExternalStore(suscribir, () => db)
+// Las cuentas de días (siguiente día de atención, calendario) usan los feriados de la base que se muestra.
+export const useDB = () => useSyncExternalStore(suscribir, () => { fijarFeriados(db.feriados); return db })
 export const useModo = () => useSyncExternalStore(suscribir, () => modo)
 export const useEquipo = () => useSyncExternalStore(suscribir, () => !!leer(CLAVE))
 export const faltaEnServidor = () => falta

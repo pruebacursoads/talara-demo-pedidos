@@ -7,17 +7,27 @@ export const aFecha = (s: string) => {
   const [y, m, d] = s.split('-').map(Number)
   return new Date(y, m - 1, d)
 }
-/** Siguiente día de atención (lunes a viernes) después de la fecha dada. */
+/* Los feriados se fijan una vez por base (`fijarFeriados`); así todas las cuentas de días los saltan. */
+let feriados = new Set<string>()
+let fuente: unknown = null
+export function fijarFeriados(lista: { fecha: string }[] | undefined) {
+  if (lista === fuente) return
+  fuente = lista
+  feriados = new Set((lista ?? []).map(f => f.fecha))
+}
+export const esFeriado = (s: string) => feriados.has(s)
+const fuera = (d: Date) => d.getDay() === 0 || d.getDay() === 6 || feriados.has(iso(d))
+/** Siguiente día de atención (lunes a viernes, sin feriados) después de la fecha dada. */
 export const siguienteHabil = (s: string) => {
   const d = aFecha(s)
   do d.setDate(d.getDate() + 1)
-  while (d.getDay() === 0 || d.getDay() === 6)
+  while (fuera(d))
   return iso(d)
 }
 export const diaHabilAnterior = (s: string) => {
   const d = aFecha(s)
   do d.setDate(d.getDate() - 1)
-  while (d.getDay() === 0 || d.getDay() === 6)
+  while (fuera(d))
   return iso(d)
 }
 export const hoy = () => iso(new Date())
@@ -26,7 +36,9 @@ export const manana = () => {
   d.setDate(d.getDate() + 1)
   return iso(d)
 }
-export const esHabil = (s: string) => aFecha(s).getDay() % 6 !== 0
+export const esHabil = (s: string) => !fuera(aFecha(s))
+/** De lunes a viernes, sea o no feriado. */
+export const esDiaDeSemana = (s: string) => aFecha(s).getDay() % 6 !== 0
 export const ahora = () => new Date().toISOString()
 export const diaSemana = (s: string) => DIAS[aFecha(s).getDay()]
 export const fechaLarga = (s: string) => {

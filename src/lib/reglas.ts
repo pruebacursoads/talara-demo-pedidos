@@ -1,8 +1,8 @@
 // Reglas del negocio. Cada función recibe un BORRADOR de la base; si lanza ErrorNegocio,
 // el almacén descarta el borrador completo (equivale a un ROLLBACK).
-import type { Categoria, DB, Estado, Etapa, Formula, Linea, MenuPlato, Momento, Pedido, Premio, Reclamo, Ticket } from './types.js'
+import type { Categoria, DB, Estado, Etapa, Formula, Linea, MenuPlato, Momento, Pedido, Premio, Promocion, Reclamo, Ticket } from './types.js'
 import { ErrorNegocio } from './types.js'
-import { ahora, diaSemana, esHabil, fechaCorta, hoy, manana, siguienteHabil, soles } from './fechas.js'
+import { ahora, diaSemana, esFeriado, esHabil, fechaCorta, fijarFeriados, hoy, manana, siguienteHabil, soles } from './fechas.js'
 
 const nextId = (db: DB, tabla: string) => (db.seq[tabla] = (db.seq[tabla] ?? 0) + 1)
 const falla = (mensaje: string): never => { throw new ErrorNegocio(mensaje) }
@@ -288,17 +288,24 @@ export function cambiarMomento(db: DB, momento: Momento) {
 }
 
 /* ---------- Menú del día ---------- */
-export function publicarMenu(db: DB, fecha: string, platos: { platoId: number; stock: number }[]) {
-  if (menuDe(db, fecha)) falla('El menú de ese día ya está publicado. Ajusta el stock en la otra pestaña.')
+type PlatosMenu = { platoId: number; stock: number }[]
+/** Deja los platos con porciones y exige que con ellos se pueda armar al menos una forma de pedir. */
+function armable(db: DB, platos: PlatosMenu) {
   const con = platos.filter(p => p.stock > 0)
   const partes = new Set(con.map(x => db.platos.find(p => p.id === x.platoId)!.categoriaId))
   if (!db.formulas.some(f => f.activa && f.partes.every(c => partes.has(c)))) falla('Con esos platos no se puede armar ningún menú: agrega al menos un plato de cada sección.')
-  crearMenu(db, fecha, con)
+  return con
 }
 
-function crearMenu(db: DB, fecha: string, platos: { platoId: number; stock: number }[]) {
+export function publicarMenu(db: DB, fecha: string, platos: PlatosMenu, nombre?: string) {
+  if (menuDe(db, fecha)) falla('El menú de ese día ya está publicado. Ajusta el stock en la otra pestaña.')
+  if (!esHabil(fecha)) falla(esFeriado(fecha) ? 'Ese día es feriado: no se atiende.' : 'Solo se atiende de lunes a viernes.')
+  crearMenu(db, fecha, armable(db, platos), nombre)
+}
+
+function crearMenu(db: DB, fecha: string, platos: PlatosMenu, nombre?: string) {
   const id = nextId(db, 'menus')
-  db.menus.push({ id, fecha })
+  db.menus.push(nombre ? { id, fecha, nombre } : { id, fecha })
   for (const p of platos) db.menuPlatos.push({ id: nextId(db, 'menuPlatos'), menuId: id, platoId: p.platoId, stock: p.stock, inicial: p.stock, vendidos: 0 })
 }
 
@@ -312,7 +319,7 @@ export function repetirMenu(db: DB, fecha = db.fecha) {
   const platos = db.menuPlatos.filter(m => m.menuId === anterior.id && db.platos.some(p => p.id === m.platoId && p.activo))
     .map(m => ({ platoId: m.platoId, stock: m.inicial ?? m.stock }))
   if (!platos.length) return false
-  crearMenu(db, fecha, platos)
+  crearMenu(db, fecha, platos, anterior.nombre)
   return true
 }
 
@@ -350,7 +357,7 @@ export function quitarDelMenu(db: DB, mpId: number) {
 /** Un ticket anulado también se imprime (dice ANULADO) para que cocina y reparto lo retiren. */
 export const porImprimir = (t: Ticket) => (t.anulado ? !t.anulacionImpresa : !t.impresiones)
 /* ---------- Programar los menús de varios días ---------- */
-/** Días de atención (lunes a viernes) entre dos fechas, ambas incluidas. */
+/** Días de atención (lunes a viernes, sin feriados) entre dos fechas, ambas incluidas. */
 export function diasHabiles(desde: string, hasta: string) {
   const dias: string[] = []
   for (let f = esHabil(desde) ? desde : siguienteHabil(desde); f <= hasta && dias.length < 100; f = siguienteHabil(f)) dias.push(f)
@@ -372,13 +379,19 @@ export function quitarMenu(db: DB, fecha: string) {
 /** Repite el menú de un día en todos los días de atención de un rango. Lo que ya se vende no se toca. */
 export function copiarMenu(db: DB, deFecha: string, desde: string, hasta: string, reemplazar: boolean) {
   const origen = menuDe(db, deFecha) ?? falla('Ese día todavía no tiene menú.')
-  if (!desde || !hasta || hasta < desde) falla('Elige desde qué día y hasta qué día.')
-  const dias = diasHabiles(desde, hasta).filter(f => f !== deFecha && f >= db.fecha)
-  if (!dias.length) falla('No hay días de atención por programar en ese rango.')
-  if (dias.length > 62) falla('Elige un rango de hasta tres meses.')
   const platos = db.menuPlatos.filter(m => m.menuId === origen.id && db.platos.some(p => p.id === m.platoId && p.activo))
     .map(m => ({ platoId: m.platoId, stock: m.inicial ?? m.stock }))
   if (!platos.length) falla('Ese menú no tiene platos.')
+  return programar(db, platos, origen.nombre, desde, hasta, reemplazar, deFecha)
+}
+
+/** Pone los mismos platos en cada día de atención de un rango. Lo que ya se vende no se toca. */
+function programar(db: DB, platos: PlatosMenu, nombre: string | undefined, desde: string, hasta: string, reemplazar: boolean, salvo?: string) {
+  fijarFeriados(db.feriados)
+  if (!desde || !hasta || hasta < desde) falla('Elige desde qué día y hasta qué día.')
+  const dias = diasHabiles(desde, hasta).filter(f => f !== salvo && f >= db.fecha)
+  if (!dias.length) falla('No hay días de atención por programar en ese rango.')
+  if (dias.length > 62) falla('Elige un rango de hasta tres meses.')
   let creados = 0, cambiados = 0, saltados = 0
   for (const fecha of dias) {
     const actual = menuDe(db, fecha)
@@ -387,9 +400,93 @@ export function copiarMenu(db: DB, deFecha: string, desde: string, hasta: string
       borrarMenu(db, actual)
       cambiados++
     } else creados++
-    crearMenu(db, fecha, platos)
+    crearMenu(db, fecha, platos, nombre)
   }
   return { creados, cambiados, saltados }
+}
+
+/* ---------- Biblioteca de menús: se arman con nombre y luego se asignan a fechas ---------- */
+/** Guarda los platos con un nombre. Si ya hay uno con ese nombre, se reemplazan sus platos. */
+export function guardarEnBiblioteca(db: DB, nombre: string, platos: PlatosMenu) {
+  const n = nombre.trim()
+  if (!n) falla('Ponle un nombre al menú, por ejemplo «Menú A».')
+  const con = armable(db, platos)
+  const m = db.biblioteca.find(x => x.nombre.toLowerCase() === n.toLowerCase())
+  if (m) {
+    m.platos = con
+    return { id: m.id, nuevo: false }
+  }
+  const id = nextId(db, 'biblioteca')
+  db.biblioteca.push({ id, nombre: n, platos: con })
+  return { id, nuevo: true }
+}
+
+export function renombrarEnBiblioteca(db: DB, id: number, nombre: string) {
+  const n = nombre.trim()
+  if (!n) falla('El nombre no puede quedar vacío.')
+  if (db.biblioteca.some(m => m.id !== id && m.nombre.toLowerCase() === n.toLowerCase())) falla('Ya hay un menú con ese nombre en la biblioteca.')
+  const m = db.biblioteca.find(x => x.id === id)!
+  // Los días que vienen con ese menú cambian de nombre también.
+  for (const dia of db.menus) if (dia.nombre === m.nombre && dia.fecha >= db.fecha) dia.nombre = n
+  m.nombre = n
+}
+
+/** «Menú A», «Menú B»…: la primera letra libre. */
+export const nombreLibre = (db: DB) => {
+  const usados = new Set(db.biblioteca.map(m => m.nombre.toLowerCase()))
+  const letra = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].find(l => !usados.has(`menú ${l.toLowerCase()}`))
+  return letra ? `Menú ${letra}` : ''
+}
+
+export function borrarDeBiblioteca(db: DB, id: number) {
+  db.biblioteca = db.biblioteca.filter(m => m.id !== id)
+}
+
+/** Asigna un menú de la biblioteca a todos los días de atención de un rango. */
+export function asignarMenu(db: DB, id: number, desde: string, hasta: string, reemplazar: boolean) {
+  const m = db.biblioteca.find(x => x.id === id) ?? falla('Ese menú ya no está en la biblioteca.')
+  const platos = m.platos.filter(x => db.platos.some(p => p.id === x.platoId && p.activo))
+  if (!platos.length) falla('Ese menú no tiene platos activos.')
+  return programar(db, platos, m.nombre, desde, hasta, reemplazar)
+}
+
+/* ---------- Feriados: no se atiende aunque sea de lunes a viernes ---------- */
+export function marcarFeriado(db: DB, fecha: string, nombre: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) falla('Elige la fecha del feriado.')
+  if (db.feriados.some(f => f.fecha === fecha)) falla('Ese día ya está marcado como feriado.')
+  if (fecha <= db.fecha) falla('Ese día ya está en venta o ya pasó.')
+  const menu = menuDe(db, fecha)
+  if (menu && db.pedidos.some(p => p.menuId === menu.id)) falla('Ese día ya tiene pedidos: anúlalos antes de marcarlo como feriado.')
+  if (menu) borrarMenu(db, menu)
+  db.feriados = [...db.feriados, { fecha, nombre: nombre.trim() || 'Feriado' }].sort((a, b) => a.fecha.localeCompare(b.fecha))
+  fijarFeriados(db.feriados)
+}
+
+export function quitarFeriado(db: DB, fecha: string) {
+  if (fecha < db.fecha) falla('Ese feriado ya pasó.')
+  db.feriados = db.feriados.filter(f => f.fecha !== fecha)
+  fijarFeriados(db.feriados)
+}
+
+/* ---------- Promoción del mes ---------- */
+/** La promoción que se anuncia hoy: si se cruzan dos, la que empezó después. */
+export const promocionVigente = (db: DB, fecha = hoy()) =>
+  db.promociones.filter(p => p.desde <= fecha && fecha <= p.hasta).sort((a, b) => b.desde.localeCompare(a.desde))[0]
+
+export function guardarPromocion(db: DB, p: Omit<Promocion, 'id'> & { id?: number }) {
+  const limpia = { titulo: p.titulo.trim(), premio: p.premio.trim(), comoParticipar: p.comoParticipar.trim(), desde: p.desde, hasta: p.hasta }
+  if (!limpia.titulo) falla('Escribe el título, por ejemplo «Promoción de enero».')
+  if (!limpia.comoParticipar) falla('Escribe cómo participar.')
+  if (!limpia.desde || !limpia.hasta || limpia.hasta < limpia.desde) falla('Revisa las fechas: «hasta» no puede ser antes de «desde».')
+  if (p.id) {
+    const x = db.promociones.find(y => y.id === p.id) ?? falla('Esa promoción ya no existe.')
+    Object.assign(x, limpia)
+  } else db.promociones.push({ id: nextId(db, 'promociones'), ...limpia })
+  db.promociones.sort((a, b) => a.desde.localeCompare(b.desde))
+}
+
+export function borrarPromocion(db: DB, id: number) {
+  db.promociones = db.promociones.filter(p => p.id !== id)
 }
 
 /** Cuántos menús de cada forma se pueden armar todavía con lo que no se vendió. */
@@ -500,9 +597,13 @@ export function crearEdificio(db: DB, nombre: string, puntoId: number) {
   db.edificios.push({ id: nextId(db, 'edificios'), puntoId, nombre: nombre.trim(), activo: true })
 }
 
+/** Al reservar se elige un edificio: un lugar nuevo nace con uno que lleva su mismo nombre. */
 export function crearPunto(db: DB, nombre: string, hora: string) {
   if (!nombre.trim()) falla('Escribe el nombre del punto de entrega.')
-  db.puntos.push({ id: nextId(db, 'puntos'), nombre: nombre.trim(), hora })
+  if (db.puntos.some(p => p.nombre.toLowerCase() === nombre.trim().toLowerCase())) falla('Ese lugar ya existe.')
+  const id = nextId(db, 'puntos')
+  db.puntos.push({ id, nombre: nombre.trim(), hora })
+  if (!db.edificios.some(e => e.nombre.toLowerCase() === nombre.trim().toLowerCase())) crearEdificio(db, nombre, id)
 }
 
 /* ---------- Visitas y reclamos ---------- */

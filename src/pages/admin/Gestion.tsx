@@ -189,12 +189,13 @@ export function Configuracion() {
   const guardar = (e: FormEvent) => {
     e.preventDefault()
     if ([c.bebida, c.tituloHoy, c.tituloManana, c.tituloOtro, c.portadaTitulo, c.portadaTexto, c.razonSocial, c.ruc, c.direccion, c.correo].some(t => !t.trim())) return aviso('Ningún texto puede quedar vacío.', 'mal')
-    if (c.promoActiva && !c.promoTexto.trim()) return aviso('Escribe de qué trata la promoción del mes, o apágala.', 'mal')
-    const usuarios = c.usuarios.map(u => ({ ...u, nombre: u.nombre.trim(), celular: u.celular.replace(/\D/g, '') }))
+    const usuarios = c.usuarios.map(u => ({ ...u, nombre: u.nombre.trim(), usuario: u.usuario.trim().toLowerCase(), celular: u.celular.replace(/\D/g, '') }))
     if (usuarios.some(u => !u.nombre)) return aviso('Cada usuario necesita un nombre.', 'mal')
+    if (usuarios.some(u => !/^[a-z0-9._]{3,30}$/.test(u.usuario))) return aviso('El usuario para entrar lleva de 3 a 30 letras o números, sin espacios.', 'mal')
+    if (new Set(usuarios.map(u => u.usuario)).size < usuarios.length) return aviso('Dos personas no pueden tener el mismo usuario.', 'mal')
     if (usuarios.some(u => u.celular && !/^9\d{8}$/.test(u.celular))) return aviso('El celular de un usuario son 9 dígitos y empieza con 9.', 'mal')
-    if (!usuarios.some(u => u.perfil === 'Administrador')) return aviso('Debe quedar al menos un administrador.', 'mal')
-    const limpio: Config = { ...c, promoTexto: c.promoTexto.trim(), formasPago: c.formasPago.map(f => f.trim()).filter(Boolean), usuarios }
+    if (!usuarios.some(u => u.perfil === 'Administrador' && u.activo)) return aviso('Debe quedar al menos un administrador con acceso.', 'mal')
+    const limpio: Config = { ...c, formasPago: c.formasPago.map(f => f.trim()).filter(Boolean), usuarios }
     decir(ejecutar(d => { d.config = limpio }), 'Cambios guardados.')
     setC(limpio)
   }
@@ -214,7 +215,7 @@ export function Configuracion() {
           {activar('salidaAuto', 'Mostrar “En camino” antes de cada entrega', `Sin tocar nada, ${c.minutosSalida} minutos antes de la hora de cada punto.`)}
           {c.salidaAuto && <div className="rejilla">{numero('minutosSalida', 'Minutos antes', 5)}</div>}
           {activar('llegadaAuto', 'Mostrar “Llegó a tu destino” a la hora de cada punto', 'El cliente lo ve solo a la hora del punto. La llegada también se avisa en el grupo de WhatsApp.')}
-          {activar('entregaAuto', 'Al terminar la venta, dar por entregado lo que salió', `A las ${hora12(c.vehiculoHasta)} los pedidos en camino quedan como entregados.`)}
+          {activar('entregaAuto', 'Dar por entregado lo que llegó a su punto', `Media hora después de la hora de cada punto, y nunca antes de las ${hora12(c.vehiculoHasta)}. Así un punto que llega tarde, como uno de las 3:00 p. m., se sigue hasta el final.`)}
           <button className="btn pri">Guardar cambios</button>
         </form>
       </details>
@@ -237,7 +238,7 @@ export function Configuracion() {
         <form onSubmit={guardar}>
           {texto('portadaTitulo', 'Título grande', 60)}
           {texto('portadaTexto', 'Frase de invitación', 140)}
-          <p className="tenue">Es lo primero que ve el cliente, arriba del botón “Reservar mi menú”. Las fotos que pasan solas son las de los platos del menú del día: se cambian en Platos y precios.</p>
+          <p className="tenue">Es lo primero que ve el cliente, arriba del botón “Reservar mi menú”. Las fotos que pasan solas son las de los platos del menú del día: se cambian en Platos y precios. La promoción del mes se programa en <Link to="/equipo/premios">Promociones y premios</Link>.</p>
           <button className="btn pri">Guardar cambios</button>
         </form>
       </details>
@@ -256,17 +257,6 @@ export function Configuracion() {
         </form>
       </details>
 
-      <details className="tarjeta plegable">
-        <summary><h2>Promoción del mes</h2></summary>
-        <form onSubmit={guardar}>
-          <label className="interruptor"><input type="checkbox" checked={c.promoActiva} onChange={e => setC({ ...c, promoActiva: e.target.checked })} /><i />{c.promoActiva ? 'Se anuncia en la portada' : 'Apagada: no se muestra'}</label>
-          <label className="campo">De qué trata
-            <textarea rows={5} maxLength={600} value={c.promoTexto} onChange={e => setC({ ...c, promoTexto: e.target.value })} />
-          </label>
-          <p className="tenue">El cliente la lee al tocar “Promoción del mes” en la portada. Los ganadores de un sorteo se registran en <Link to="/equipo/premios">Sorteos y premios</Link>.</p>
-          <button className="btn pri">Guardar cambios</button>
-        </form>
-      </details>
 
       <details className="tarjeta plegable">
         <summary><h2>Formas de pago</h2></summary>
@@ -294,7 +284,7 @@ export function Configuracion() {
           </div>
           {texto('direccion', 'Dirección', 100)}
           {texto('correo', 'Correo', 80)}
-          <p className="tenue">Salen en la política de privacidad, el Libro de Reclamaciones y el pie de la web.</p>
+          <p className="tenue">La razón social, el RUC y la dirección salen en la política de privacidad y en el Libro de Reclamaciones. En el pie de la web y en el PDF del pedido solo sale el correo.</p>
           <button className="btn pri">Guardar cambios</button>
         </form>
       </details>
@@ -333,21 +323,25 @@ export function Configuracion() {
       </details>
 
       <details className="tarjeta plegable">
-        <summary><h2>Usuarios</h2></summary>
+        <summary><h2>Usuarios <small>{c.usuarios.filter(u => u.activo).length} con acceso</small></h2></summary>
         <form onSubmit={guardar}>
-          <p className="tenue">Quién usa la intranet. El administrador ve todo; el operario, solo lo del día: pedidos, cocina, venta e impresión.</p>
+          <p className="tenue">Quién entra a la intranet. Aquí creas operarios y otros administradores. El administrador ve todo; el operario, solo lo del día: pedidos, cocina, venta e impresión.</p>
           <ul className="usuarios">
             {c.usuarios.map((u, i) => (
-              <li key={u.id}>
+              <li key={u.id} className={u.activo ? '' : 'sin-acceso'}>
                 <input value={u.nombre} maxLength={60} placeholder="Nombre y apellido" aria-label={`Nombre del usuario ${i + 1}`} onChange={e => cambiarUsuario(i, { nombre: e.target.value })} />
-                <input value={u.celular} maxLength={11} inputMode="tel" placeholder="Celular" aria-label={`Celular del usuario ${i + 1}`} onChange={e => cambiarUsuario(i, { celular: e.target.value })} />
-                <button type="button" className="ico" aria-label={`Quitar a ${u.nombre || 'este usuario'}`} disabled={c.usuarios.length < 2} onClick={() => setC({ ...c, usuarios: c.usuarios.filter((_, k) => k !== i) })}><Icono n="cerrar" t={16} /></button>
+                <label className="campo">Usuario para entrar<input value={u.usuario} maxLength={30} autoCapitalize="none" autoComplete="off" spellCheck={false} placeholder="ej.: maria" onChange={e => cambiarUsuario(i, { usuario: e.target.value.toLowerCase().replace(/[^a-z0-9._]/g, '') })} /></label>
+                <label className="campo">Celular<input value={u.celular} maxLength={11} inputMode="tel" placeholder="9XX XXX XXX" onChange={e => cambiarUsuario(i, { celular: e.target.value })} /></label>
                 <Desplegable titulo="Perfil" valor={u.perfil} onElegir={perfil => cambiarUsuario(i, { perfil })} opciones={PERFILES} />
+                <div className="usuario-pie">
+                  <label className="interruptor"><input type="checkbox" checked={u.activo} onChange={e => cambiarUsuario(i, { activo: e.target.checked })} /><i />{u.activo ? 'Tiene acceso' : 'Sin acceso'}</label>
+                  {!db.config.usuarios.some(x => x.id === u.id) && <button type="button" className="btn enlace chico" onClick={() => setC({ ...c, usuarios: c.usuarios.filter((_, k) => k !== i) })}>Descartar</button>}
+                </div>
               </li>
             ))}
           </ul>
-          <button type="button" className="btn sec chico" onClick={() => setC({ ...c, usuarios: [...c.usuarios, { id: Math.max(0, ...c.usuarios.map(u => u.id)) + 1, nombre: '', perfil: 'Operador', celular: '' }] })}><Icono n="mas" /> Agregar usuario</button>
-          <p className="tenue">En la versión final cada persona entra con su usuario y su clave, y queda registro de quién anuló o cambió algo.</p>
+          <button type="button" className="btn sec chico" onClick={() => setC({ ...c, usuarios: [...c.usuarios, { id: Math.max(0, ...c.usuarios.map(u => u.id)) + 1, usuario: '', nombre: '', perfil: 'Operador', celular: '', activo: true }] })}><Icono n="mas" /> Agregar usuario</button>
+          <p className="tenue">A quien ya no trabaja se le quita el acceso: no puede entrar, pero su nombre queda en lo que hizo. En la versión final cada persona entra con su usuario y su propia clave, y queda registro de quién anuló o cambió algo.</p>
           <button className="btn pri">Guardar cambios</button>
         </form>
       </details>

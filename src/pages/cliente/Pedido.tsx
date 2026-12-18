@@ -91,7 +91,7 @@ export default function Pedido() {
               descargarPedido({
                 numero: p.numero, nombre: p.nombre, lugar: texto, cuando: cuandoTexto, pago: p.pago, formasPago: db.config.formasPago, total: soles(p.total),
                 tickets: tickets.map(t => ({ numero: t.numero, formula: t.formula, detalle: detalle(t), precio: soles(t.precio - t.descuento), anulado: t.anulado })),
-                negocio: `TALARA! · ${db.config.direccion} · ${db.config.correo} · WhatsApp ${db.config.whatsapp}`,
+                negocio: `TALARA! · ${db.config.correo} · WhatsApp ${db.config.whatsapp}`,
               })
               aviso('Pedido descargado.')
             }}><Icono n="bajar" /> Descargar pedido</button>

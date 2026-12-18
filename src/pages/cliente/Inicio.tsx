@@ -9,7 +9,7 @@ import { Hoja, Icono, useAviso } from '../../components/ui'
 import { accion, useDB, useToken } from '../../lib/store'
 import {
   categoriaDe, categorias, clienteDelDispositivo, completa, disponible, fichaDe, formulasDelMenu, idsComida, menuDe,
-  nombresComida, platosDeMenu, platosDeParte, precioComida, textoForma, tituloMenu, type Comida,
+  nombresComida, platosDeMenu, platosDeParte, precioComida, promocionVigente, textoForma, tituloMenu, type Comida,
 } from '../../lib/reglas'
 import { aLas, cuando, fechaLarga, hora12, siguienteHabil, soles } from '../../lib/fechas'
 import type { DB, Etapa, Formula, MenuPlato, Plato } from '../../lib/types'
@@ -355,15 +355,18 @@ function Portada({ children, fotos }: { children: ReactNode; fotos?: FotoPortada
 function Promocion() {
   const db = useDB()
   const [abierta, setAbierta] = useState(false)
-  if (!db.config.promoActiva) return null
+  const promo = promocionVigente(db)
+  if (!db.config.promoActiva || !promo) return null
   return (
     <>
       <button type="button" className="promo" aria-haspopup="dialog" onClick={() => setAbierta(true)}>
         <Icono n="regalo" t={20} /> Promoción del mes <Icono n="desplegar" t={16} />
       </button>
       {abierta && (
-        <Hoja titulo="Promoción del mes" onCerrar={() => setAbierta(false)}>
-          <p className="promo-texto">{db.config.promoTexto}</p>
+        <Hoja titulo={promo.titulo} onCerrar={() => setAbierta(false)}>
+          {promo.premio && <p className="promo-premio"><Icono n="regalo" t={18} /> <b>{promo.premio}</b></p>}
+          <p className="tenue">Del {fechaLarga(promo.desde)} al {fechaLarga(promo.hasta)}</p>
+          <p className="promo-texto">{promo.comoParticipar}</p>
         </Hoja>
       )}
     </>
@@ -390,17 +393,15 @@ function Puntos({ titulo }: { titulo: string }) {
 
 function SinMenu() {
   const db = useDB()
-  const aviso = useAviso()
   const terminado = db.momento === 'cerrado'
   const dia = cuando(terminado ? siguienteHabil(db.fecha) : db.fecha)
   const elMenu = `El menú ${dia.startsWith('el ') ? `del ${dia.slice(3)}` : `de ${dia}`}`
   return (
     <Portada>
       <div className="portada-aviso">
-        <b>{terminado ? 'Por hoy ya terminamos' : 'Estamos preparando el menú'}</b>
+        <b>{terminado ? 'Por hoy ya terminamos. ¡Gracias por elegir TALARA!' : 'Estamos preparando el menú'}</b>
         <p>{db.config.publicacionActiva ? `${elMenu} sale ${aLas(db.config.horaPublica)}` : `${elMenu} aparece aquí apenas esté listo.`}</p>
       </div>
-      <button type="button" className="btn pri grande portada-cta" onClick={() => aviso('Listo. En la versión final te llega el aviso al celular apenas se publique.')}><Icono n="campana" /> Avisarme cuando salga</button>
       <Promocion />
     </Portada>
   )

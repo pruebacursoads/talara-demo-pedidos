@@ -1,13 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import logoUrl from '../assets/talara-logo.svg'
-import palabraUrl from '../assets/talara-palabra.svg'
 import type { Config } from '../lib/types'
 
-/** El logo se pinta con el color actual del texto, así sirve en las tres paletas. */
-export function Logo({ tipo = 'palabra', alto }: { tipo?: 'palabra' | 'sello'; alto: number }) {
-  const url = tipo === 'palabra' ? palabraUrl : logoUrl
-  const mask = `url("${url}") center / contain no-repeat`
-  return <span role="img" aria-label="TALARA!" className="logo" style={{ height: alto, width: tipo === 'palabra' ? alto * 1.97 : alto, mask, WebkitMask: mask }} />
+/** El logo oficial, siempre con su círculo. Se pinta con el color actual del texto, así sirve en las tres paletas. */
+export function Logo({ alto }: { alto: number }) {
+  const mask = `url("${logoUrl}") center / contain no-repeat`
+  return <span role="img" aria-label="TALARA!" className="logo" style={{ height: alto, width: alto * 0.979, mask, WebkitMask: mask }} />
 }
 
 const TRAZOS = {

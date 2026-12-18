@@ -18,7 +18,7 @@ export const NOMBRES: Record<Estado, string> = { reservado: 'Reservado', en_prep
 const ACCION: Partial<Record<Estado, string>> = { reservado: 'Pasar a cocina', en_preparacion: 'Marcar en camino', en_camino: 'Marcar llegó a destino', en_puerta: 'Marcar entregado' }
 export const Chip = ({ e }: { e: Estado }) => <span className={`chip ${e}`}>{NOMBRES[e]}</span>
 
-const c0 = (db: DB) => db.config.usuarios.find(u => u.perfil === 'Administrador')
+const c0 = (db: DB) => db.config.usuarios.find(u => u.perfil === 'Administrador' && u.activo)
 const delDia = (db: DB) => db.pedidos.filter(p => p.fecha === db.fecha)
 const ticketsDe = (db: DB, p: Pedido) => db.tickets.filter(t => t.pedidoId === p.id)
 export const resumenPedido = (db: DB, p: Pedido) =>
@@ -39,14 +39,15 @@ export function Hoy() {
   const cerradas = db.momento === 'vehiculo' || db.momento === 'cerrado'
   const enPunto = (puntoId: number) => vivos.filter(x => x.puntoId === puntoId && x.origen === 'web')
   const solo = (si: boolean) => (si ? ' · automático' : '')
+  // Todo lo del día en orden de hora (un punto puede llegar después de que termine la venta en el vehículo).
   const agenda = [
-    { hora: `${fechaCorta(diaHabilAnterior(db.fecha))}${c.publicacionActiva ? ` · ${hora12(c.horaPublica)}` : ''}${solo(c.repetirMenu)}`, que: 'El menú sale en la web', hecho: db.momento !== 'previo', a: 'menu' },
-    { hora: `${hora12(c.horaCierre)}${solo(c.cierreAuto)}`, que: 'Cierran las reservas y los pedidos pasan a cocina', hecho: cerradas, a: 'pedidos' },
-    { hora: `${hora12(c.horaCierre)} · lo haces tú`, que: sinImprimir ? `Imprimir ${sinImprimir} tickets` : 'Tickets impresos', hecho: !sinImprimir, a: 'impresion' },
-    ...db.puntos.map(p => ({ hora: `${hora12(restarMinutos(p.hora, c.minutosSalida))}${solo(c.salidaAuto)}`, que: `El cliente ve “En camino” (${p.nombre})`, hecho: cerradas && enPunto(p.id).every(x => x.estado !== 'reservado' && x.estado !== 'en_preparacion'), a: 'pedidos' })),
-    ...db.puntos.map(p => ({ hora: `${hora12(p.hora)}${c.llegadaAuto ? ' · “Llegó a tu destino” sale solo' : ''} · cobras tú`, que: `Entregar y cobrar en ${p.nombre}`, hecho: cerradas && enPunto(p.id).every(x => x.estado === 'entregado'), a: 'pedidos' })),
-    { hora: `${hora12(c.vehiculoHasta)}${solo(c.cierreAuto)}`, que: 'Termina la venta del día', hecho: db.momento === 'cerrado', a: '' },
-  ]
+    { t: '', hora: `${fechaCorta(diaHabilAnterior(db.fecha))}${c.publicacionActiva ? ` · ${hora12(c.horaPublica)}` : ''}${solo(c.repetirMenu)}`, que: 'El menú sale en la web', hecho: db.momento !== 'previo', a: 'menu' },
+    { t: c.horaCierre, hora: `${hora12(c.horaCierre)}${solo(c.cierreAuto)}`, que: 'Cierran las reservas y los pedidos pasan a cocina', hecho: cerradas, a: 'pedidos' },
+    { t: c.horaCierre, hora: `${hora12(c.horaCierre)} · lo haces tú`, que: sinImprimir ? `Imprimir ${sinImprimir} tickets` : 'Tickets impresos', hecho: !sinImprimir, a: 'impresion' },
+    ...db.puntos.map(p => ({ t: restarMinutos(p.hora, c.minutosSalida), hora: `${hora12(restarMinutos(p.hora, c.minutosSalida))}${solo(c.salidaAuto)}`, que: `El cliente ve “En camino” (${p.nombre})`, hecho: cerradas && enPunto(p.id).every(x => x.estado !== 'reservado' && x.estado !== 'en_preparacion'), a: 'pedidos' })),
+    ...db.puntos.map(p => ({ t: p.hora, hora: `${hora12(p.hora)}${c.llegadaAuto ? ' · “Llegó a tu destino” sale solo' : ''} · cobras tú`, que: `Entregar y cobrar en ${p.nombre}`, hecho: cerradas && enPunto(p.id).every(x => x.estado === 'entregado'), a: 'pedidos' })),
+    { t: c.vehiculoHasta, hora: `${hora12(c.vehiculoHasta)}${solo(c.cierreAuto)}`, que: 'Termina la venta en el vehículo', hecho: db.momento === 'cerrado', a: '' },
+  ].sort((x, y) => x.t.localeCompare(y.t))
   const siguiente = agenda.findIndex(x => !x.hecho)
   const quedan = menu ? platosDeMenu(db, menu.id).sort((a, b) => disponible(a.mp) - disponible(b.mp)).slice(0, 6) : []
 

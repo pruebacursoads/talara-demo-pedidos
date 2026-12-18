@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom'
+import Desplegable from '../../components/Desplegable'
 import { Hoja, Icono, Logo, type IconoNombre } from '../../components/ui'
 import { ejecutar, entrarEquipo, faltaEnServidor, salirEquipo, useDB, useEquipo, useModo } from '../../lib/store'
 import { fechaLarga, hora12 } from '../../lib/fechas'
@@ -22,7 +23,7 @@ const PAGINAS: Pagina[] = [
   { ruta: 'cocina', nombre: 'Cocina', icono: 'olla', el: Cocina },
   { ruta: 'venta', nombre: 'Venta en vehículo', corto: 'Venta', icono: 'venta', el: Venta },
   { ruta: 'impresion', nombre: 'Impresión', icono: 'impresora', el: Impresion },
-  { ruta: 'premios', nombre: 'Sorteos y premios', icono: 'regalo', admin: true, el: Premios },
+  { ruta: 'premios', nombre: 'Promociones y premios', corto: 'Premios', icono: 'regalo', admin: true, el: Premios },
   { ruta: 'clientes', nombre: 'Clientes', icono: 'personas', admin: true, el: Clientes },
   { ruta: 'reportes', nombre: 'Reportes', icono: 'grafico', admin: true, el: Reportes },
   { ruta: 'reclamos', nombre: 'Reclamaciones', icono: 'libro', admin: true, el: Reclamaciones },
@@ -34,11 +35,12 @@ const EN_BARRA: Record<Perfil, string[]> = { Administrador: ['', 'menu', 'carta'
 const NOMBRE_PERFIL: Record<Perfil, string> = { Administrador: 'Administrador', Operador: 'Operario' }
 const MOMENTOS = { abierto: 'Reservas abiertas', vehiculo: 'Venta en el vehículo', previo: 'Menú sin publicar', cerrado: 'Venta del día terminada' }
 
-const leerPerfil = () => { try { return sessionStorage.getItem('talara-perfil') as Perfil | null } catch { return null } }
+const leerUsuario = () => { try { return Number(sessionStorage.getItem('talara-usuario')) || 0 } catch { return 0 } }
 
 export default function Intranet() {
   const db = useDB()
-  const [perfil, setPerfil] = useState<Perfil | null>(leerPerfil)
+  const [usuarioId, setUsuarioId] = useState(leerUsuario)
+  const [elegido, setElegido] = useState(0)
   const [mas, setMas] = useState(false)
   const [clave, setClave] = useState('')
   const [error, setError] = useState('')
@@ -48,49 +50,53 @@ export default function Intranet() {
   const pideClave = modo === 'compartido' && !equipo
   const ruta = useLocation().pathname
 
-  const entrar = (p: Perfil | null) => {
-    try { if (p) sessionStorage.setItem('talara-perfil', p); else sessionStorage.removeItem('talara-perfil') } catch { /* modo privado */ }
-    setPerfil(p)
+  // Los usuarios se crean en Configuración → Usuarios; quien no tiene acceso no aparece.
+  const activos = db.config.usuarios.filter(u => u.activo)
+  const usuario = activos.find(u => u.id === usuarioId)
+  const entrar = (id: number) => {
+    try { if (id) sessionStorage.setItem('talara-usuario', String(id)); else sessionStorage.removeItem('talara-usuario') } catch { /* modo privado */ }
+    setUsuarioId(id)
   }
-
-  const ingresar = async (p: Perfil) => {
-    if (pideClave) {
-      if (!clave.trim()) return setError('Escribe la clave del equipo.')
-      const fallo = await entrarEquipo(clave.trim())
-      if (fallo) return setError(fallo)
-      setClave('')
-      setError('')
-    }
-    entrar(p)
+  const conClave = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!clave.trim()) return setError('Escribe la clave del equipo.')
+    const fallo = await entrarEquipo(clave.trim())
+    if (fallo) return setError(fallo)
+    setClave('')
+    setError('')
   }
-  const salir = () => { salirEquipo(); entrar(null) }
+  const salir = () => { salirEquipo(); entrar(0) }
 
-  if (!perfil || pideClave || modo === 'buscando') {
+  if (!usuario || pideClave || modo === 'buscando') {
+    const quienEntra = elegido || activos[0]?.id || 0
     return (
       <main className="ingreso">
-        <div className="ingreso-marca"><Logo tipo="sello" alto={180} /></div>
+        <div className="ingreso-marca"><Logo alto={180} /></div>
         <h1>Intranet</h1>
-        {modo === 'buscando' ? <p className="tenue" role="status">Conectando…</p> : (
-          <form onSubmit={(e: FormEvent) => { e.preventDefault(); void ingresar('Administrador') }}>
-            {pideClave ? (
-              <label className="campo">Clave del equipo
-                <input type="password" value={clave} onChange={e => setClave(e.target.value)} autoComplete="current-password" />
-              </label>
-            ) : <p className="tenue">En la demo entras con un toque. En la versión final, cada persona tiene su usuario y clave.</p>}
+        {modo === 'buscando' ? <p className="tenue" role="status">Conectando…</p> : pideClave ? (
+          <form onSubmit={e => void conClave(e)}>
+            <label className="campo">Clave del equipo
+              <input type="password" value={clave} onChange={e => setClave(e.target.value)} autoComplete="current-password" />
+            </label>
             {error && <p className="error" role="alert">{error}</p>}
+            <button type="submit" className="btn pri grande">Continuar</button>
+          </form>
+        ) : (
+          <form onSubmit={(e: FormEvent) => { e.preventDefault(); if (quienEntra) entrar(quienEntra) }}>
+            <Desplegable titulo="¿Quién entra?" valor={quienEntra || undefined} onElegir={setElegido}
+              opciones={activos.map(u => ({ valor: u.id, texto: u.nombre, nota: NOMBRE_PERFIL[u.perfil] }))} />
+            <p className="tenue">En la demo eliges tu nombre. En la versión final, cada persona escribe su usuario y su clave.</p>
             {faltaEnServidor() === 'CLAVE_EQUIPO' && <p className="nota">Para compartir los datos falta crear la variable CLAVE_EQUIPO en Vercel.</p>}
-            <button type="submit" className="btn pri grande">Entrar como administrador</button>
-            <button type="button" className="btn sec grande" onClick={() => void ingresar('Operador')}>Entrar como operario</button>
+            <button type="submit" className="btn pri grande" disabled={!quienEntra}>Entrar</button>
           </form>
         )}
       </main>
     )
   }
 
+  const perfil: Perfil = usuario.perfil
   const visibles = PAGINAS.filter(p => perfil === 'Administrador' || !p.admin)
-  // Quién entra se lee de Configuración → Usuarios (el primero con ese perfil).
-  const usuario = db.config.usuarios.find(u => u.perfil === perfil)
-  const quien = usuario ? usuario.nombre : NOMBRE_PERFIL[perfil]
+  const quien = usuario.nombre
   const enlace = (p: Pagina, corto = false) => (
     <NavLink key={p.ruta} to={`/equipo${p.ruta ? `/${p.ruta}` : ''}`} end onClick={() => setMas(false)}>
       <Icono n={p.icono} /><span>{(corto && p.corto) || p.nombre}</span>
@@ -100,7 +106,7 @@ export default function Intranet() {
   return (
     <div className="intra">
       <nav className="lateral" aria-label="Secciones">
-        <div className="lateral-logo"><Logo alto={40} /></div>
+        <div className="lateral-logo"><Logo alto={64} /></div>
         {visibles.map(p => enlace(p))}
       </nav>
       <div className="intra-cuerpo">

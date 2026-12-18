@@ -15,7 +15,7 @@ export default function Marco({ children, volver, barra }: { children: ReactNode
       <header className="cab">
         <div className="ancho">
           {volver ? <Link className="ico" to={volver} aria-label="Volver"><Icono n="atras" /></Link> : null}
-          <Link to="/" className="cab-logo" aria-label="Inicio"><Logo alto={34} /></Link>
+          <Link to="/" className="cab-logo" aria-label="Inicio"><Logo alto={46} /></Link>
           <span className="relleno" />
           {activo && <Link className="chip-pedido" to={`/pedido/${activo.codigo}`}>Mi pedido</Link>}
           <BotonWhatsApp config={db.config} mensaje="Hola TALARA!, tengo una consulta sobre el menú." className="ico" />
@@ -24,9 +24,9 @@ export default function Marco({ children, volver, barra }: { children: ReactNode
       <main className="ancho">{children}</main>
       <footer className="pie">
         <div className="ancho">
-          <Logo tipo="sello" alto={72} />
+          <Logo alto={84} />
           <p>Sabores que nos unen. Menú del día con entrega en tu edificio, de lunes a viernes.</p>
-          <p className="pie-datos">{db.config.direccion}{db.config.correo && <> · <a href={`mailto:${db.config.correo}`}>{db.config.correo}</a></>}</p>
+          {db.config.correo && <p className="pie-datos"><a href={`mailto:${db.config.correo}`}>{db.config.correo}</a></p>}
           <nav>
             <Link to="/privacidad">Política de privacidad</Link>
             <Link to="/libro-de-reclamaciones"><Icono n="libro" t={16} /> Libro de Reclamaciones</Link>

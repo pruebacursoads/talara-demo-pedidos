@@ -1,4 +1,4 @@
-// Modelo de la demo. Los nombres siguen a la base db_talara v2.2 (tipos de plato, menú del día, pedidos, tickets, edificios).
+// Modelo de la demo. Los nombres siguen a la base db_talara v2.4 (tipos de plato, menú del día, pedidos, tickets, edificios).
 
 export type Estado = 'reservado' | 'en_preparacion' | 'en_camino' | 'en_puerta' | 'entregado' | 'anulado'
 /** Momento del día: reservas, venta en el vehículo, sin menú todavía o venta terminada. */
@@ -20,7 +20,14 @@ export interface Formula {
 }
 export interface Punto { id: number; nombre: string; hora: string }
 export interface Edificio { id: number; puntoId: number; nombre: string; activo: boolean; lat?: number; lng?: number }
-export interface Menu { id: number; fecha: string }
+/** `nombre`: el menú de la biblioteca del que salió, si salió de uno. */
+export interface Menu { id: number; fecha: string; nombre?: string }
+/** Menú guardado con nombre en la biblioteca, para asignarlo luego a una o varias fechas. */
+export interface MenuGuardado { id: number; nombre: string; platos: { platoId: number; stock: number }[] }
+/** Día sin atención aunque sea de lunes a viernes. */
+export interface Feriado { fecha: string; nombre: string }
+/** «Promoción del mes»: la web muestra la que está vigente hoy. */
+export interface Promocion { id: number; titulo: string; premio: string; comoParticipar: string; desde: string; hasta: string }
 export interface MenuPlato { id: number; menuId: number; platoId: number; stock: number; vendidos: number; inicial?: number }
 export interface Cliente { id: number; nombre: string; celular: string; edificioId?: number; aceptaMarketing: boolean; avisos: boolean }
 export interface Linea { mpId: number; nombre: string; cantidad: number; agregado?: boolean }
@@ -50,7 +57,7 @@ export interface Reclamo {
 }
 export interface DiaPasado { fecha: string; menus: number; venta: number }
 /** Quién usa la intranet. El perfil decide qué secciones ve. */
-export interface Usuario { id: number; nombre: string; perfil: Perfil; celular: string }
+export interface Usuario { id: number; usuario: string; nombre: string; perfil: Perfil; celular: string; activo: boolean }
 export interface Config {
   umbral: number; fidelidad: boolean; premioCada: number
   horaPublica: string; horaCierre: string; vehiculoHasta: string; whatsapp: string
@@ -59,8 +66,8 @@ export interface Config {
   // Lo que pasa solo
   cierreAuto: boolean; salidaAuto: boolean; minutosSalida: number; llegadaAuto: boolean; entregaAuto: boolean; repetirMenu: boolean
   portadaTitulo: string; portadaTexto: string
-  /** «Promoción del mes»: se anuncia en la portada y al tocarla se lee su descripción. */
-  promoActiva: boolean; promoTexto: string
+  /** «Promoción del mes»: se anuncia en la portada. Su texto y sus fechas están en `DB.promociones`. */
+  promoActiva: boolean
   formasPago: string[]
   // Datos del negocio (aparecen en la política de privacidad, el Libro de Reclamaciones y el pie)
   razonSocial: string; ruc: string; direccion: string; correo: string
@@ -81,6 +88,7 @@ export interface DB {
   clientes: Cliente[]; dispositivos: { token: string; clienteId: number }[]
   pedidos: Pedido[]; tickets: Ticket[]; fidelidad: Fidelidad[]; premios: Premio[]
   alertas: Alerta[]; visitas: Visita[]; reclamos: Reclamo[]; historico: DiaPasado[]
+  biblioteca: MenuGuardado[]; feriados: Feriado[]; promociones: Promocion[]
 }
 
 export class ErrorNegocio extends Error {}

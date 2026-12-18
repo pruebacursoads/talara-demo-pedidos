@@ -1,11 +1,78 @@
-// Sorteos y premios: la administradora anota a quien ganó; la web lo reconoce por su celular.
+// Promociones y premios: el calendario de la «Promoción del mes» (la web muestra sola la vigente)
+// y los ganadores del sorteo, a quienes la web reconoce por su celular.
 import { useState, type FormEvent } from 'react'
 import Desplegable from '../../components/Desplegable'
-import { useAviso } from '../../components/ui'
+import { Hoja, Icono, useAviso } from '../../components/ui'
 import { ejecutar, useDB } from '../../lib/store'
-import { guardarPremio, quitarPremio } from '../../lib/reglas'
-import { fechaCorta, siguienteHabil } from '../../lib/fechas'
-import type { Premio } from '../../lib/types'
+import { borrarPromocion, guardarPromocion, guardarPremio, promocionVigente, quitarPremio } from '../../lib/reglas'
+import { fechaCorta, hoy as hoyLima, iso, mesAnio, siguienteHabil } from '../../lib/fechas'
+import type { Premio, Promocion } from '../../lib/types'
+
+type Borrador = Omit<Promocion, 'id'> & { id?: number }
+/** La siguiente promoción empieza el mes después de la última programada. */
+function siguienteMes(promos: Promocion[], hoy: string): Borrador {
+  const ultima = promos.reduce((a, p) => (p.hasta > a ? p.hasta : a), '')
+  const desde = ultima >= hoy ? iso(new Date(Number(ultima.slice(0, 4)), Number(ultima.slice(5, 7)), 1)) : `${hoy.slice(0, 7)}-01`
+  const hasta = iso(new Date(Number(desde.slice(0, 4)), Number(desde.slice(5, 7)), 0))
+  return { titulo: `Promoción de ${mesAnio(desde).split(' ')[0]}`, premio: '', comoParticipar: '', desde, hasta }
+}
+
+function Promociones() {
+  const db = useDB()
+  const aviso = useAviso()
+  const [editando, setEditando] = useState<Borrador | null>(null)
+  const [error, setError] = useState('')
+  const hoy = hoyLima()
+  const vigente = promocionVigente(db)
+  const estado = (p: Promocion) => (p.hasta < hoy ? ['Terminó', 'anulado'] : p.desde > hoy ? ['Programada', 'en_preparacion'] : ['Vigente', 'entregado'])
+  const guardar = (e: FormEvent) => {
+    e.preventDefault()
+    const r = ejecutar(d => guardarPromocion(d, editando!))
+    if (!r.ok) return setError(r.error)
+    aviso('Promoción guardada.')
+    setEditando(null)
+  }
+  const abrir = (p: Borrador) => { setError(''); setEditando(p) }
+  return (
+    <section className="tarjeta">
+      <h2>Promoción del mes</h2>
+      <label className="interruptor"><input type="checkbox" checked={db.config.promoActiva} onChange={e => ejecutar(d => { d.config.promoActiva = e.target.checked })} /><i />{db.config.promoActiva ? 'Se anuncia en la portada' : 'Apagada: no se muestra'}</label>
+      <p className="tenue">Deja programada la promoción de cada mes con su premio y sus fechas: la web muestra sola la que toca cada día. {vigente ? `Hoy se ve «${vigente.titulo}».` : 'Hoy no hay ninguna vigente.'}</p>
+      <ul className="premios-lista">
+        {db.promociones.map(p => (
+          <li key={p.id}>
+            <div>
+              <b>{p.titulo}</b>
+              <small>{fechaCorta(p.desde)} al {fechaCorta(p.hasta)}{p.premio ? ` · ${p.premio}` : ''}</small>
+            </div>
+            <span className={`chip ${estado(p)[1]}`}>{estado(p)[0]}</span>
+            <button type="button" className="btn enlace chico" onClick={() => abrir(p)}>Editar</button>
+            <button type="button" className="btn enlace chico" onClick={() => { if (window.confirm(`¿Borrar «${p.titulo}»?`)) ejecutar(d => borrarPromocion(d, p.id)) }}>Borrar</button>
+          </li>
+        ))}
+      </ul>
+      {!db.promociones.length && <p className="vacio">No hay promociones programadas.</p>}
+      <button type="button" className="btn sec" onClick={() => abrir(siguienteMes(db.promociones, hoy))}><Icono n="mas" /> Programar la siguiente</button>
+      {editando && (
+        <Hoja titulo={editando.id ? 'Editar promoción' : 'Nueva promoción'} onCerrar={() => setEditando(null)}>
+          <form onSubmit={guardar} noValidate>
+            <label className="campo">Título<input value={editando.titulo} maxLength={60} onChange={e => setEditando({ ...editando, titulo: e.target.value })} /></label>
+            <label className="campo">Premio<input value={editando.premio} maxLength={120} onChange={e => setEditando({ ...editando, premio: e.target.value })} placeholder="Ej.: Una semana de menús gratis" /></label>
+            <label className="campo">Cómo participar
+              <textarea rows={5} maxLength={600} value={editando.comoParticipar} onChange={e => setEditando({ ...editando, comoParticipar: e.target.value })} />
+            </label>
+            <div className="rejilla">
+              <label className="campo">Desde<input type="date" value={editando.desde} onChange={e => setEditando({ ...editando, desde: e.target.value })} /></label>
+              <label className="campo">Hasta<input type="date" value={editando.hasta} min={editando.desde} onChange={e => setEditando({ ...editando, hasta: e.target.value })} /></label>
+            </div>
+            {error && <p className="error" role="alert">{error}</p>}
+            <button className="btn pri grande">Guardar promoción</button>
+          </form>
+        </Hoja>
+      )}
+    </section>
+  )
+}
 
 export default function Premios() {
   const db = useDB()
@@ -34,7 +101,9 @@ export default function Premios() {
 
   return (
     <>
-      <h1>Sorteos y premios <small>{vigentes.length} {vigentes.length === 1 ? 'vigente' : 'vigentes'}</small></h1>
+      <h1>Promociones y premios</h1>
+      <Promociones />
+      <h2 className="cal-dia">Ganadores del sorteo <small>{vigentes.length} {vigentes.length === 1 ? 'premio vigente' : 'premios vigentes'}</small></h2>
       <p className="tenue">Anota a quien ganó. Cuando ponga su celular al reservar, su menú sale gratis: uno por cada día de atención.</p>
 
       <form className="tarjeta" onSubmit={registrar} noValidate>

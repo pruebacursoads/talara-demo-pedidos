@@ -1,23 +1,24 @@
 // El pedido en PDF, sin librerías: texto en Helvetica y el logo como vector. Todo en blanco y negro,
 // para que se lea bien impreso o en pantalla. Un solo documento con el pedido y todos sus tickets.
-import palabra from '../assets/talara-palabra.svg?raw'
+import sello from '../assets/talara-logo.svg?raw'
 
 const ANCHO = 298, MARGEN = 24, ALTO_MIN = 420
 const limpio = (s: string) => s.replace(/[—–]/g, '-').replace(/[^\x20-\xff]/g, '').replace(/([\\()])/g, '\\$1')
 /** Ancho aproximado de un texto en Helvetica: lo justo para alinear precios a la derecha. */
 const medir = (t: string, tam: number) => [...t].reduce((s, c) => s + (/\d/.test(c) ? 0.556 : c === ' ' || c === '.' || c === '/' ? 0.3 : 0.58), 0) * tam
 
+/** El logo con su círculo: cada trazo del SVG pasa tal cual a la página (M, L, C y Z). */
 function logo(x: number, yArriba: number, ancho: number) {
-  const [vx, vy, vw] = /viewBox="([^"]+)"/.exec(palabra)![1].split(' ').map(Number)
+  const [vx, vy, vw] = /viewBox="([^"]+)"/.exec(sello)![1].split(' ').map(Number)
   const k = ancho / vw
   const pt = (a: number, b: number) => `${(x + (a - vx) * k).toFixed(2)} ${(yArriba - (b - vy) * k).toFixed(2)}`
-  const d = / d="([^"]+)"/.exec(palabra)![1]
-  return d.replace(/([MCZ])([^MCZ]*)/g, (_, op: string, resto: string) => {
+  return [...sello.matchAll(/<path([^>]*?) d="([^"]+)"/g)].map(([, attrs, d]) => d.replace(/([MLCZ])([^MLCZ]*)/g, (_, op: string, resto: string) => {
     if (op === 'Z') return 'h\n'
     const n = resto.trim().split(/[ ,]+/).map(Number)
     if (op === 'M') return `${pt(n[0], n[1])} m\n`
+    if (op === 'L') return `${pt(n[0], n[1])} l\n`
     return `${pt(n[0], n[1])} ${pt(n[2], n[3])} ${pt(n[4], n[5])} c\n`
-  }) + 'f*\n'
+  }) + (attrs.includes('evenodd') ? 'f*\n' : 'f\n')).join('') // el aro se rellena par-impar; las letras, normal
 }
 
 export interface TicketPdf { numero: number; formula: string; detalle: string; precio: string; anulado: boolean }
@@ -44,8 +45,8 @@ export function descargarPedido(c: PedidoPdf) {
   const regla = (arriba: number, grosor = 0.6) => trazos.push(alto => `0 G ${grosor} w ${MARGEN} ${alto - arriba} m ${ANCHO - MARGEN} ${alto - arriba} l S\n`)
 
   const arribaLogo = y // se fija ahora: `y` sigue cambiando mientras se acomoda lo demás
-  trazos.push(alto => `0 g\n${logo(78, alto - arribaLogo, 142)}`)
-  y += 80
+  trazos.push(alto => `0 g\n${logo((ANCHO - 96) / 2, alto - arribaLogo, 96)}`)
+  y += 100
   regla(y, 1.6)
   y += 26
   texto(y, 10, 'Pedido')
@@ -78,11 +79,7 @@ export function descargarPedido(c: PedidoPdf) {
   if (c.formasPago.length) {
     for (const r of partir(`Medios de pago: ${c.formasPago.join(' · ')}`, 62)) { texto(y, 8.5, r); y += 11 }
   }
-  y += 30
-  regla(y, 0.5)
-  y += 11
-  texto(y, 8.5, 'Conforme del cliente')
-  y += 24
+  y += 20
   for (const r of partir(`${c.negocio} · Sin adelanto: pagas al recibir. Este documento no es comprobante de pago.`, 62)) { texto(y, 8, r); y += 10 }
   y += 22
 

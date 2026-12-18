@@ -59,6 +59,6 @@ export function vistaPublica(db: DB, token: string, celular = ''): DB {
     clientes: yo ? [yo] : [],
     dispositivos: yo ? [{ token, clienteId: yo.id }] : [],
     fidelidad: yo ? db.fidelidad.filter(f => f.clienteId === yo.id) : [],
-    premios, alertas: [], visitas: [], reclamos: [], historico: [],
+    premios, alertas: [], visitas: [], reclamos: [], historico: [], biblioteca: [],
   }
 }
